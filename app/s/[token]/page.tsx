@@ -2,7 +2,7 @@
 
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowLeft, ArrowRight, Clapperboard, Link2Off, Loader2, Pause, Play } from "lucide-react";
+import { ArrowLeft, ArrowRight, Clapperboard, Link2Off, Loader2, Pause, Play, Square } from "lucide-react";
 import Link from "next/link";
 import { SlideCanvas } from "@/components/SlideCanvas";
 import { autoplay } from "@/lib/autorun";
@@ -50,10 +50,16 @@ export default function SharePage() {
   const startPlay = useCallback(() => {
     if (!slides.length) return;
     if (playing) {
-      handle.current?.stop();
-      handle.current = null;
-      setPlaying(false);
-      setTalking(false);
+      // jeda / lanjutkan tanpa kehilangan posisi slide
+      if (handle.current?.toggle) {
+        handle.current.toggle();
+        setTalking(handle.current.paused ? false : true);
+      } else {
+        handle.current?.stop();
+        handle.current = null;
+        setPlaying(false);
+        setTalking(false);
+      }
       return;
     }
     setPlaying(true);
@@ -177,6 +183,19 @@ export default function SharePage() {
               <ArrowRight size={15} />
             </button>
           </div>
+          {playing && (
+            <button
+              onClick={() => {
+                handle.current?.stop();
+                handle.current = null;
+                setPlaying(false);
+                setTalking(false);
+              }}
+              className="btn-ghost !py-2 text-xs"
+            >
+              <Square size={13} /> Berhenti
+            </button>
+          )}
           <button onClick={startPlay} className="btn-primary !py-2 text-xs">
             {playing ? <Pause size={14} /> : <Play size={14} />} {playing ? "Jeda" : "Putar otomatis"}
           </button>

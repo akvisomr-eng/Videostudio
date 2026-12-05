@@ -32,6 +32,9 @@ siap dibagikan.
 - Deteksi metrik (`45%`, `Rp 4,8 miliar`, `320 klien`) → kartu KPI
 - Deteksi deret angka/persentase → grafik batang & garis
 - Narasi otomatis per slide (ID/EN) + estimasi durasi baca
+- **Suara sesuai gender avatar** (pria/wanita/otomatis) + pilih suara perangkat + kecepatan bicara
+- **Normalisasi teks untuk TTS**: `**`, `#`, `/`, `%`, `&`, tautan, emoji, dan singkatan seperti `dst.`
+  dibaca sebagai kalimat biasa
 - Caption/subtitle otomatis
 
 **Avatar**
@@ -104,6 +107,7 @@ lib/
   ingest.ts             ekstraksi PDF/DOCX/gambar/URL
   engine.ts             analisis teks → struktur deck
   narasi.ts             generator narasi & caption
+  speech.ts             normalisasi teks TTS + pemilihan suara (gender/bahasa)
   renderer.ts           renderer slide 1600×900 (canvas)
   avatar.ts             ilustrasi & animasi avatar
   pixar.ts              galeri template avatar 3D + prompt

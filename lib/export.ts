@@ -1,6 +1,10 @@
 "use client";
 
 import { SlideRenderer } from "./renderer";
+import { preloadPixarAvatar } from "./pixar";
+import { slideNarration, speechDuration } from "./narasi";
+import { normalizeForSpeech } from "./speech";
+import { animateState } from "./avatar";
 import { aspectSize, type AvatarConfig, type DeckSettings, type Slide, type Theme } from "./types";
 
 /** Render semua slide menjadi array canvas resolusi tinggi. */
@@ -16,6 +20,23 @@ export async function renderSlideCanvases(
   const width = opts.width || (settings?.aspect === "9:16" ? 1080 : 1920);
   const height = Math.round((width * h) / w);
   const out: HTMLCanvasElement[] = [];
+
+  // pastikan potret avatar 3D & gambar slide sudah termuat sebelum render
+  await preloadPixarAvatar(avatar?.preset);
+  await Promise.all(
+    slides
+      .filter((s) => s.image_url)
+      .map(
+        (s) =>
+          new Promise<void>((res) => {
+            const img = new Image();
+            img.crossOrigin = "anonymous";
+            img.onload = () => res();
+            img.onerror = () => res();
+            img.src = s.image_url as string;
+          })
+      )
+  );
 
   for (let i = 0; i < slides.length; i++) {
     const canvas = document.createElement("canvas");
@@ -40,8 +61,8 @@ export async function renderSlideCanvases(
       width,
       height
     );
-    // tunggu gambar slide (jika ada) termuat
-    if (slides[i].image_url) await waitImages(2000);
+    // beri waktu satu frame agar gambar ter-cache masuk ke canvas
+    await new Promise((r) => requestAnimationFrame(() => r(null)));
     out.push(canvas);
   }
   return out;
@@ -184,11 +205,13 @@ export type RecordOptions = {
  * narasi dari Web Speech API bila tersedia (audio speechSynthesis tidak
  * dapat ditangkap langsung, jadi video tetap memuat caption).
  */
-export function recordPresentation(opts: RecordOptions) {
+export async function recordPresentation(opts: RecordOptions) {
   const fps = opts.fps || 30;
   const { w, h } = aspectSize(opts.settings?.aspect || "16:9");
   const width = Math.min(w, 1600);
   const height = Math.round((width * h) / w);
+
+  await preloadPixarAvatar(opts.avatar?.preset);
 
   const canvas = document.createElement("canvas");
   canvas.width = width;
@@ -227,6 +250,11 @@ export function recordPresentation(opts: RecordOptions) {
     recorder.start(250);
   }
 
+  const narrations = opts.slides.map((s, i) =>
+    slideNarration(s, i, opts.slides.length, opts.settings?.language || "id")
+  );
+  const cleanNarrations = narrations.map((n) => normalizeForSpeech(n, opts.settings?.language || "id"));
+
   let slideIdx = 0;
   let slideStart = performance.now();
   let stopped = false;
@@ -253,16 +281,11 @@ export function recordPresentation(opts: RecordOptions) {
         time: gt,
         progress: p,
         state: {
-          t: gt,
-          speak: 0.32 + Math.sin(gt * 9) * 0.28,
-          talking: true,
-          blink: 0,
-          lookX: Math.sin(gt * 0.7) * 0.3,
-          lookY: Math.sin(gt * 1.1) * 0.1,
+          ...animateState(gt, { talking: true }),
           energy: 0.6,
           expression: opts.avatar.expression || "warm",
         } as any,
-        narration: opts.settings?.captions ? opts.slides[slideIdx].notes || undefined : undefined,
+        narration: opts.settings?.captions ? cleanNarrations[slideIdx] || undefined : undefined,
         slideIndex: slideIdx,
         slideTotal: opts.slides.length,
         projectTitle: opts.projectTitle,

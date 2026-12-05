@@ -14,6 +14,8 @@ export type PixarAvatar = {
   file: string;
   accent: string;
   bg: string;
+  /** gender untuk pemilihan suara narasi */
+  gender: "male" | "female";
   prompt: string;
   tags: string[];
 };
@@ -21,6 +23,7 @@ export type PixarAvatar = {
 export const PIXAR_AVATARS: PixarAvatar[] = [
   {
     id: "guru-tk",
+    gender: "female",
     name: "Bu Ayu",
     role: "Guru TK / Edukasi",
     file: "/avatars/guru-tk.png",
@@ -32,6 +35,7 @@ export const PIXAR_AVATARS: PixarAvatar[] = [
   },
   {
     id: "eksekutif",
+    gender: "male",
     name: "Pak Dirga",
     role: "Eksekutif / Korporasi",
     file: "/avatars/eksekutif.png",
@@ -43,6 +47,7 @@ export const PIXAR_AVATARS: PixarAvatar[] = [
   },
   {
     id: "analis",
+    gender: "female",
     name: "Mbak Kirana",
     role: "Analis Data / Riset",
     file: "/avatars/analis.png",
@@ -54,7 +59,8 @@ export const PIXAR_AVATARS: PixarAvatar[] = [
   },
   {
     id: "presenter",
-    name: "Mas Bima",
+    gender: "male",
+    name: "Mas Bagas",
     role: "Presenter / Konten",
     file: "/avatars/presenter.png",
     accent: "#2fb695",
@@ -65,6 +71,7 @@ export const PIXAR_AVATARS: PixarAvatar[] = [
   },
   {
     id: "dokter",
+    gender: "female",
     name: "dr. Nabila",
     role: "Kesehatan / Medis",
     file: "/avatars/dokter.png",
@@ -76,7 +83,8 @@ export const PIXAR_AVATARS: PixarAvatar[] = [
   },
   {
     id: "dosen",
-    name: "Pak Hendra",
+    gender: "male",
+    name: "Pak Wisnu",
     role: "Dosen / Pembicara",
     file: "/avatars/dosen.png",
     accent: "#b98a4e",

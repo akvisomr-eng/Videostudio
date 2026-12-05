@@ -129,12 +129,18 @@ export function fullScript(slides: Slide[], lang: Lang = "id") {
 
 /** Estimasi durasi baca berdasarkan jumlah kata (≈150 kata/menit) */
 export function speechDuration(text: string, wpm = 150) {
-  const words = (text || "").trim().split(/\s+/).filter(Boolean).length;
+  const clean = (text || "")
+    .replace(/[*_#`>|~]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  const words = clean.split(" ").filter(Boolean).length;
   return Math.max(3, (words / wpm) * 60);
 }
 
-/** Bagi narasi jadi potongan caption (maks 2 baris @140 karakter) */
+/** Bagi narasi jadi potongan caption (maks 2 baris) */
 export function captionChunks(text: string, max = 130): string[] {
+  // beri toleransi: fungsi ini dipakai untuk caption, bukan untuk TTS
+  max = Math.max(80, max);
   const sents = (text || "").match(/[^.!?]+[.!?]*/g) || [];
   const out: string[] = [];
   let cur = "";

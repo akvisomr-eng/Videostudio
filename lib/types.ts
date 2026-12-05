@@ -22,6 +22,12 @@ export type DeckSettings = {
   captions: boolean;
   music: boolean;
   aspect: "16:9" | "9:16" | "1:1";
+  /** gender suara narasi: ikuti avatar, atau paksa pria/wanita */
+  voiceGender?: "auto" | "male" | "female";
+  /** voiceURI perangkat yang dipilih pengguna (opsional) */
+  voiceURI?: string | null;
+  /** kecepatan bicara (0.7 - 1.3) */
+  voiceRate?: number;
 };
 
 export type Bullet = {

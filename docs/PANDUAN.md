@@ -29,10 +29,17 @@ Baris dengan format `nilai | label` otomatis menjadi kartu KPI pada layout Stati
 - Tema: 6 preset + warna aksen bebas.
 - Rasio: 16:9 (presentasi), 9:16 (Reels), 1:1 (feed). Untuk 9:16 desain dipusatkan.
 
-## 4. Narasi
+## 4. Narasi & suara
 - Narasi otomatis tersedia per slide; klik "Gunakan narasi ini".
 - "Sesuaikan narasi" menyetel durasi slide sesuai panjang kalimat (≈150 kata/menit).
 - Caption di video mengikuti narasi; bisa dimatikan.
+
+**Suara**
+- Karakter suara otomatis mengikuti gender avatar (mis. Pak Dirga → suara pria, Bu Ayu → suara wanita).
+- Bisa dipaksa manual: *Ikuti avatar / Pria / Wanita*, lalu pilih suara perangkat tertentu.
+- Kecepatan bicara dapat diatur 0,75×–1,30×; gunakan tombol **Tes suara** sebelum merekam.
+- Simbol (** # / % & ± →), tautan, email, emoji, dan singkatan (dst., dsb., dll., yth.) otomatis dibaca
+  sebagai kalimat manusia biasa, bukan nama simbol.
 
 ## 5. Ekspor
 | Tombol | Hasil |

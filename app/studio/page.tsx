@@ -56,6 +56,14 @@ import {
 import { generateDeck } from "@/lib/engine";
 import { extractFromFile, extractUrl, guessKind, fileToDataUrl } from "@/lib/ingest";
 import { fullScript, slideNarration, speechDuration } from "@/lib/narasi";
+import {
+  Narrator,
+  genderFromPreset,
+  loadVoices,
+  normalizeForSpeech,
+  voicesForLang,
+  type VoicePickOptions,
+} from "@/lib/speech";
 import { autoplay } from "@/lib/autorun";
 import {
   downloadBlob,
@@ -149,10 +157,12 @@ function StudioInner() {
   const [exportModal, setExportModal] = useState(false);
   const [recording, setRecording] = useState(false);
   const [shareUrl, setShareUrl] = useState("");
-  const [tick, setTick] = useState(0);
   const [autoSavedAt, setAutoSavedAt] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
+  const [testingVoice, setTestingVoice] = useState(false);
+  const testNarrator = useRef<Narrator | null>(null);
   const [promptVars, setPromptVars] = useState<Record<string, string>>(() => {
     const init: Record<string, string> = {};
     for (const v of PIXAR_PROMPT_VARIABLES) init[v.key] = v.options[0];
@@ -229,6 +239,17 @@ function StudioInner() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  /* daftar suara perangkat */
+  useEffect(() => {
+    loadVoices().then((v) => setVoices(v));
+    const synth = typeof window !== "undefined" && "speechSynthesis" in window ? window.speechSynthesis : null;
+    if (synth) {
+      const on = () => setVoices(synth.getVoices() || []);
+      synth.addEventListener("voiceschanged", on);
+      return () => synth.removeEventListener("voiceschanged", on);
+    }
+  }, []);
+
   /* pintasan keyboard */
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
@@ -292,12 +313,6 @@ function StudioInner() {
     return () => clearTimeout(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [slides, theme, avatar, settings, title, ready]);
-
-  /* animasi halus untuk pratinjau (waktu animasi) */
-  useEffect(() => {
-    const id = setInterval(() => setTick((t) => t + 1), 120);
-    return () => clearInterval(id);
-  }, []);
 
   const activeSlide = slides[active] || null;
   const total = useMemo(() => totalDuration(slides as any), [slides]);
@@ -620,14 +635,23 @@ function StudioInner() {
   function startPlay() {
     if (!slides.length) return;
     if (playing) {
-      playHandle.current?.stop();
-      playHandle.current = null;
-      setPlaying(false);
-      setTalking(false);
-      if (typeof window !== "undefined" && "speechSynthesis" in window) window.speechSynthesis.cancel();
+      if (playHandle.current?.toggle) {
+        playHandle.current.toggle();
+        setTalking(!playHandle.current.paused);
+        return;
+      }
+      stopPlay();
       return;
     }
     setPlaying(true);
+  }
+
+  function stopPlay() {
+    playHandle.current?.stop();
+    playHandle.current = null;
+    setPlaying(false);
+    setTalking(false);
+    if (typeof window !== "undefined" && "speechSynthesis" in window) window.speechSynthesis.cancel();
   }
 
   // mulai autoplay setelah canvas pemutar ter-mount
@@ -733,7 +757,7 @@ function StudioInner() {
     setExportModal(true);
     setProgress(0);
     const render = !isDemo && projectId ? await createRenderRecord(projectId, null, "webm") : null;
-    recordHandle.current = recordPresentation({
+    recordHandle.current = await recordPresentation({
       slides,
       theme,
       avatar,
@@ -764,6 +788,47 @@ function StudioInner() {
         toast.push(e.message, "err");
       },
     });
+  }
+
+  function effectiveGender() {
+    return settings.voiceGender && settings.voiceGender !== "auto"
+      ? settings.voiceGender
+      : genderFromPreset(avatar.preset);
+  }
+
+  function testVoice() {
+    if (!("speechSynthesis" in window)) {
+      toast.push("Peramban ini tidak mendukung suara narasi.", "err");
+      return;
+    }
+    testNarrator.current?.cancel();
+    setTestingVoice(true);
+    setTalking(true);
+    const n = new Narrator({
+      lang: settings.language,
+      gender: effectiveGender(),
+      voiceURI: settings.voiceURI || undefined,
+      rate: settings.voiceRate ?? 1,
+    });
+    testNarrator.current = n;
+    n.speak(
+      settings.language === "id"
+        ? "Halo, saya akan membawakan presentasi Anda hari ini. Pertumbuhan mencapai dua puluh empat persen."
+        : "Hello, I will be presenting for you today. Growth reached twenty four percent.",
+      {
+        onEnd: () => {
+          setTestingVoice(false);
+          setTalking(false);
+        },
+      }
+    );
+    if (n.getVoice()) {
+      const g = effectiveGender();
+      const voiceName = n.getVoice()!.name;
+      toast.push(`Suara: ${voiceName} (${g === "male" ? "pria" : g === "female" ? "wanita" : "otomatis"})`, "ok");
+    } else {
+      toast.push("Belum ada suara terpasang untuk bahasa ini di perangkat Anda.", "err");
+    }
   }
 
   function buildPrompt() {
@@ -1051,7 +1116,13 @@ function StudioInner() {
                     {Object.values(AVATAR_PRESETS).map((p) => (
                       <button
                         key={p.key}
-                        onClick={() => setAvatar({ ...avatar, preset: p.key })}
+                        onClick={() =>
+                          setAvatar({
+                            ...avatar,
+                            preset: p.key,
+                            name: p.name.split(" — ")[0],
+                          })
+                        }
                         className={`rounded-xl border p-2 text-center transition ${
                           avatar.preset === p.key
                             ? "border-brand-500/60 bg-brand-500/10"
@@ -1116,7 +1187,7 @@ function StudioInner() {
                   </p>
                 </div>
 
-                <div className="space-y-2 rounded-xl border border-white/8 bg-white/[0.02] p-3">
+                <div className="space-y-2.5 rounded-xl border border-white/8 bg-white/[0.02] p-3">
                   <label className="flex items-center justify-between text-xs text-slate-300">
                     <span className="flex items-center gap-2"><Mic size={13} /> Narasi suara</span>
                     <input
@@ -1146,6 +1217,80 @@ function StudioInner() {
                       <option value="en">English</option>
                     </select>
                   </label>
+
+                  {/* ---- pemilihan suara ---- */}
+                  <div className="mt-1 space-y-2 border-t border-white/8 pt-2.5">
+                    <div>
+                      <p className="mb-1 flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                        <span>Karakter suara</span>
+                        <span className="normal-case text-brand-300">
+                          {effectiveGender() === "male" ? "pria" : effectiveGender() === "female" ? "wanita" : "otomatis"}
+                        </span>
+                      </p>
+                      <div className="flex gap-1.5">
+                        {([
+                          ["auto", "Ikuti avatar"],
+                          ["male", "Pria"],
+                          ["female", "Wanita"],
+                        ] as const).map(([k, label]) => (
+                          <button
+                            key={k}
+                            onClick={() => setSettings({ ...settings, voiceGender: k })}
+                            className={`chip flex-1 justify-center ${
+                              (settings.voiceGender || "auto") === k
+                                ? "border-brand-500/50 bg-brand-500/15 text-brand-200"
+                                : ""
+                            }`}
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div>
+                      <p className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-500">Suara perangkat</p>
+                      <select
+                        value={settings.voiceURI || ""}
+                        onChange={(e) => setSettings({ ...settings, voiceURI: e.target.value || null })}
+                        className="w-full rounded-lg border border-white/10 bg-ink-950 px-2 py-1.5 text-[11px] text-slate-200"
+                      >
+                        <option value="">Otomatis (paling sesuai)</option>
+                        {voicesForLang(voices, settings.language).map((v) => (
+                          <option key={v.voice.voiceURI} value={v.voice.voiceURI}>
+                            {v.gender === "male" ? "♂" : v.gender === "female" ? "♀" : "•"} {v.label}
+                          </option>
+                        ))}
+                      </select>
+                      {voicesForLang(voices, settings.language).length === 0 && (
+                        <p className="mt-1 text-[10px] leading-relaxed text-amber-300/80">
+                          Belum ada suara {settings.language === "id" ? "Indonesia" : "Inggris"} di perangkat ini. Pasang
+                          paket suara di pengaturan sistem, atau gunakan Chrome/Edge terbaru.
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[10px] uppercase tracking-wider text-slate-500">Kecepatan</span>
+                      <input
+                        type="range"
+                        min={0.75}
+                        max={1.3}
+                        step={0.05}
+                        value={settings.voiceRate ?? 1}
+                        onChange={(e) => setSettings({ ...settings, voiceRate: Number(e.target.value) })}
+                        className="h-1 flex-1 accent-brand-500"
+                      />
+                      <span className="w-8 text-right text-[10px] text-slate-400">{(settings.voiceRate ?? 1).toFixed(2)}×</span>
+                    </div>
+
+                    <button onClick={testVoice} disabled={testingVoice} className="btn-ghost w-full !py-1.5 text-[11px]">
+                      {testingVoice ? <Spinner size={12} /> : <Play size={12} />} Tes suara
+                    </button>
+                    <p className="text-[10px] leading-relaxed text-slate-500">
+                      Simbol seperti **, #, /, % dan singkatan (dst., dsb.) otomatis dibaca sebagai kalimat biasa.
+                    </p>
+                  </div>
                 </div>
               </div>
             )}
@@ -1269,6 +1414,15 @@ function StudioInner() {
                   <p className="mt-2 text-center text-[10px] text-slate-500">
                     {getPixarAvatar(avatar.preset)?.role || AVATAR_PRESETS[avatar.preset]?.tagline}
                   </p>
+                  <div className="mt-2 flex items-center justify-between rounded-lg bg-ink-950/60 px-2.5 py-1.5">
+                    <span className="flex items-center gap-1.5 text-[10px] text-slate-400">
+                      <Mic size={11} />
+                      Suara: {effectiveGender() === "male" ? "pria" : effectiveGender() === "female" ? "wanita" : "otomatis"}
+                    </span>
+                    <button onClick={testVoice} className="text-[10px] font-semibold text-brand-300 hover:text-brand-200">
+                      {testingVoice ? "memutar…" : "tes"}
+                    </button>
+                  </div>
                 </div>
               </div>
             )}
@@ -1367,9 +1521,14 @@ function StudioInner() {
                 <div className="overflow-hidden rounded-2xl border border-white/10 bg-black shadow-2xl">
                   <canvas ref={playerCanvas} className="block w-full" />
                   <div className="flex items-center justify-between gap-3 border-t border-white/8 bg-ink-900/90 px-4 py-2.5">
-                    <button onClick={startPlay} className="btn-ghost !py-1.5 text-xs">
-                      <Square size={13} /> Berhenti
-                    </button>
+                    <div className="flex items-center gap-1.5">
+                      <button onClick={startPlay} className="btn-ghost !py-1.5 text-xs">
+                        <Pause size={13} /> Jeda / lanjut
+                      </button>
+                      <button onClick={stopPlay} className="btn-ghost !py-1.5 text-xs">
+                        <Square size={13} /> Berhenti
+                      </button>
+                    </div>
                     <p className="text-[11px] text-slate-400">
                       Memutar slide {active + 1}/{slides.length} · narasi {settings.narrator ? "aktif" : "nonaktif"}
                     </p>
@@ -1428,9 +1587,14 @@ function StudioInner() {
                   </div>
                   <div className="flex items-center gap-1.5">
                     <button onClick={startPlay} className="btn-primary !py-1.5 text-xs">
-                      {playing ? <Square size={14} /> : settings.narrator && typeof window !== "undefined" && "speechSynthesis" in window ? <Mic size={14} /> : <Play size={14} />}
-                      {playing ? "Berhenti" : "Putar otomatis"}
+                      {playing ? <Pause size={14} /> : settings.narrator && typeof window !== "undefined" && "speechSynthesis" in window ? <Mic size={14} /> : <Play size={14} />}
+                      {playing ? "Jeda / lanjut" : "Putar otomatis"}
                     </button>
+                    {playing && (
+                      <button onClick={stopPlay} className="btn-ghost !py-1.5 text-xs">
+                        <Square size={13} /> Berhenti
+                      </button>
+                    )}
                     <button onClick={() => doExport("video")} className="btn-ghost !py-1.5 text-xs">
                       <Film size={14} /> Rekam video
                     </button>

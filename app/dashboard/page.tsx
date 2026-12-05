@@ -20,7 +20,7 @@ import {
   Wand2,
 } from "lucide-react";
 import { AvatarAny, AvatarBadge } from "@/components/AvatarStage";
-import { Spinner, useToast } from "@/components/ui";
+import { Modal, Spinner, useToast } from "@/components/ui";
 import { deleteProject, listProjects } from "@/lib/store";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { THEME_PRESETS, fmtDate, type Project } from "@/lib/types";
@@ -32,6 +32,7 @@ export default function DashboardPage() {
   const [user, setUser] = useState<any>(null);
   const [projects, setProjects] = useState<Project[]>([]);
   const [q, setQ] = useState("");
+  const [confirmId, setConfirmId] = useState<string | null>(null);
   const [profile, setProfile] = useState<any>(null);
 
   useEffect(() => {
@@ -56,7 +57,7 @@ export default function DashboardPage() {
   }
 
   async function remove(id: string) {
-    if (!confirm("Hapus proyek ini beserta slide & hasil rekamannya?")) return;
+    setConfirmId(null);
     try {
       await deleteProject(id);
       setProjects((p) => p.filter((x) => x.id !== id));
@@ -234,7 +235,7 @@ export default function DashboardPage() {
                       </div>
                     </Link>
                     <button
-                      onClick={() => remove(p.id)}
+                      onClick={() => setConfirmId(p.id)}
                       className="absolute right-2 top-2 rounded-lg bg-black/40 p-1.5 text-white/70 opacity-0 backdrop-blur transition hover:bg-rose-500/60 hover:text-white group-hover:opacity-100"
                       title="Hapus"
                     >
@@ -246,6 +247,20 @@ export default function DashboardPage() {
             </div>
           )}
         </section>
+
+        <Modal open={!!confirmId} onClose={() => setConfirmId(null)} title="Hapus proyek?">
+          <p className="text-sm text-slate-400">
+            Proyek, seluruh slide, sumber, dan hasil rekamannya akan dihapus permanen. Tindakan ini tidak bisa dibatalkan.
+          </p>
+          <div className="mt-5 flex justify-end gap-2">
+            <button onClick={() => setConfirmId(null)} className="btn-ghost">
+              Batal
+            </button>
+            <button onClick={() => confirmId && remove(confirmId)} className="btn-danger">
+              <Trash2 size={15} /> Hapus permanen
+            </button>
+          </div>
+        </Modal>
 
         <footer className="mt-12 border-t border-white/6 py-6 text-center text-[11px] text-slate-600">
           Videostudio · LSI Enterprise — dibangun dengan dana Rp 0,- ·{" "}

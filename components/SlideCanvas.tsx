@@ -39,46 +39,64 @@ export function SlideCanvas({
   watermark?: boolean;
 }) {
   const ref = useRef<HTMLCanvasElement | null>(null);
+  const raf = useRef(0);
+  const animRef = useRef(0);
+
+  useEffect(() => {
+    animRef.current = time || 0;
+  }, [time]);
 
   useEffect(() => {
     const canvas = ref.current;
     if (!canvas) return;
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
+
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const h = Math.round((width * VH) / VW);
     canvas.width = Math.round(width * dpr);
     canvas.height = Math.round(h * dpr);
     canvas.style.width = `${width}px`;
     canvas.style.height = `${h}px`;
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
+
     const r = new SlideRenderer();
-    const state = {
-      ...animateState(time, { talking }),
-      expression: avatar?.expression || "warm",
-      talking,
-      energy: 0.6,
+    const started = performance.now();
+
+    const drawFrame = (now: number) => {
+      // waktu animasi berjalan sendiri agar avatar & latar tidak beku
+      const t = animRef.current + (now - started) / 1000;
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      const state = {
+        ...animateState(t, { talking }),
+        expression: avatar?.expression || "warm",
+        talking,
+        energy: 0.6,
+      };
+      r.drawSlide(
+        ctx,
+        slide,
+        {
+          theme,
+          avatar,
+          settings: { captions, narrator: true },
+          time: t,
+          progress,
+          state: state as any,
+          narration,
+          slideIndex: index,
+          slideTotal: total,
+          projectTitle,
+          watermark,
+        },
+        Math.round(width * dpr),
+        Math.round(h * dpr)
+      );
+      raf.current = requestAnimationFrame(drawFrame);
     };
-    r.drawSlide(
-      ctx,
-      slide,
-      {
-        theme,
-        avatar,
-        settings: { captions, narrator: true },
-        time,
-        progress,
-        state: state as any,
-        narration,
-        slideIndex: index,
-        slideTotal: total,
-        projectTitle,
-        watermark,
-      },
-      Math.round(width * dpr),
-      Math.round(h * dpr)
-    );
-  }, [slide, theme, avatar, index, total, projectTitle, progress, time, talking, captions, width, narration, watermark]);
+
+    raf.current = requestAnimationFrame(drawFrame);
+    return () => cancelAnimationFrame(raf.current);
+  }, [slide, theme, avatar, index, total, projectTitle, progress, talking, captions, width, narration, watermark]);
 
   return <canvas ref={ref} className={className} />;
 }
