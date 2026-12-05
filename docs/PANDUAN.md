@@ -35,9 +35,21 @@ Baris dengan format `nilai | label` otomatis menjadi kartu KPI pada layout Stati
 - Caption di video mengikuti narasi; bisa dimatikan.
 
 **Suara**
+- Dua mesin suara: **Neural (dewasa)** — disarankan — dan **Perangkat**.
+  - *Neural* memakai pembicara dewasa sungguhan dari server: **Ardi** (pria Indonesia),
+    **Gadis** (wanita Indonesia), **Osman**/**Yasmin** (Melayu), plus pilihan Inggris
+    (Guy, Brian, Ryan, Aria, Sonia). Suara pria dan wanita berasal dari pembicara berbeda,
+    bukan sekadar nada dinaikkan/diturunkan.
+  - *Perangkat* memakai suara bawaan peramban; karakternya bergantung pada paket suara
+    yang terpasang di HP/laptop.
 - Karakter suara otomatis mengikuti gender avatar (mis. Pak Dirga → suara pria, Bu Ayu → suara wanita).
-- Bisa dipaksa manual: *Ikuti avatar / Pria / Wanita*, lalu pilih suara perangkat tertentu.
+- Bisa dipaksa manual: *Ikuti avatar / Pria / Wanita*; pilihan ini selalu dihormati.
 - Kecepatan bicara dapat diatur 0,75×–1,30×; gunakan tombol **Tes suara** sebelum merekam.
+  Tombol itu menyebutkan nama suara yang benar-benar dipakai.
+- Halaman **/uji-suara** memutar contoh tiap suara neural untuk membandingkan pria vs wanita.
+- Narasi neural juga ikut **terekam ke video** saat mengekspor (durasi slide menyesuaikan
+  panjang audionya). Bila layanan suara tidak dapat dihubungi, aplikasi otomatis memakai
+  suara perangkat agar presentasi tetap berjalan.
 - Simbol (** # / % & ± →), tautan, email, emoji, dan singkatan (dst., dsb., dll., yth.) otomatis dibaca
   sebagai kalimat manusia biasa, bukan nama simbol.
 
