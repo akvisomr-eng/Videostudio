@@ -288,6 +288,10 @@ export async function recordPresentation(opts: RecordOptions) {
         progress: p,
         state: {
           ...animateState(gt, { talking: opts.animate !== false }),
+          // lipsync mengikuti narasi slide yang sedang direkam
+          words: opts.animate === false ? undefined : cleanNarrations[slideIdx] || undefined,
+          wordStart: 0,
+          rate: (opts.settings as any)?.voiceRate ?? 1,
           energy: 0.6,
           expression: opts.avatar.expression || "warm",
         } as any,

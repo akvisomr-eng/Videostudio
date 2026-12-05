@@ -26,6 +26,8 @@ export type GenerateAvatarInput = {
 export type GeneratedAvatar = {
   id: string;
   dataURL: string;
+  /** render mulut terbuka (mouth-swap lipsync) */
+  openURL?: string;
   landmarks?: FaceLandmarks;
   provider: string;
   prompt?: string;
@@ -103,10 +105,8 @@ export async function generatorStatus(): Promise<{ ready: boolean; providers?: a
   }
 }
 
-/** Kirim ke server untuk diubah menjadi avatar 3D stylized. */
-export async function generateFromPhoto(input: GenerateAvatarInput): Promise<GeneratedAvatar> {
-  const raw = await fileToDataURL(input.file);
-  const prepared = await downscale(raw);
+/** Panggil server untuk satu varian render (netral / berbicara). */
+async function requestVariant(prepared: string, input: GenerateAvatarInput, variant: "neutral" | "speaking") {
   const sb = supabaseBrowser();
   const { data: sess } = await sb.auth.getSession();
 
@@ -122,6 +122,7 @@ export async function generateFromPhoto(input: GenerateAvatarInput): Promise<Gen
       role: input.role || "",
       background: input.background || "",
       gender: input.gender || "auto",
+      variant,
     }),
   });
 
@@ -133,15 +134,39 @@ export async function generateFromPhoto(input: GenerateAvatarInput): Promise<Gen
     err.status = res.status;
     throw err;
   }
+  return json as { image: string; provider?: string; prompt?: string };
+}
 
-  const cropped = await cropToPortrait(json.image);
+/**
+ * Kirim ke server untuk diubah menjadi avatar 3D stylized.
+ * Meminta dua render sekaligus: mulut tertutup + mulut terbuka, supaya
+ * lipsync memakai mouth-swap (bukan melukis mulut di atas foto).
+ */
+export async function generateFromPhoto(input: GenerateAvatarInput): Promise<GeneratedAvatar> {
+  const raw = await fileToDataURL(input.file);
+  const prepared = await downscale(raw);
+
+  const neutral = await requestVariant(prepared, input, "neutral");
+  const cropped = await cropToPortrait(neutral.image);
   const img = await loadImage(cropped);
+
+  // render mulut terbuka bersifat opsional: kalau gagal, avatar tetap dipakai
+  // (lipsync jatuh ke mode prosedural).
+  let openURL: string | undefined;
+  try {
+    const speaking = await requestVariant(prepared, input, "speaking");
+    openURL = await cropToPortrait(speaking.image);
+  } catch {
+    openURL = undefined;
+  }
+
   return {
     id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`,
     dataURL: cropped,
+    openURL,
     landmarks: estimateLandmarks(img),
-    provider: json.provider || "server",
-    prompt: json.prompt,
+    provider: neutral.provider || "server",
+    prompt: neutral.prompt,
     name: input.name,
     gender: input.gender,
   };
@@ -215,6 +240,7 @@ export async function stylizeLocally(file: Blob, background = "#e9dcc6"): Promis
 /** Simpan avatar kustom (data URL) ke Supabase Storage + catat di tabel. */
 export async function saveCustomAvatar(params: {
   dataURL: string;
+  openURL?: string;
   name: string;
   landmarks?: FaceLandmarks;
   gender?: "male" | "female" | "auto";
@@ -240,6 +266,21 @@ export async function saveCustomAvatar(params: {
     url = sb.storage.from("avatars").getPublicUrl(path).data.publicUrl;
   }
 
+  // unggah render mulut terbuka bila ada (untuk mouth-swap)
+  let openURL: string | undefined;
+  if (params.openURL) {
+    try {
+      const openBlob = await (await fetch(params.openURL)).blob();
+      const openPath = `${user.id}/${id}-open.png`;
+      const { error: oErr } = await sb.storage
+        .from("avatars")
+        .upload(openPath, openBlob, { contentType: "image/png", upsert: true });
+      if (!oErr) openURL = sb.storage.from("avatars").getPublicUrl(openPath).data.publicUrl;
+    } catch {
+      /* abaikan */
+    }
+  }
+
   // catat di tabel (abaikan bila tabel belum dimigrasi)
   try {
     await sb.from("avatars").insert({
@@ -250,9 +291,12 @@ export async function saveCustomAvatar(params: {
         landmarks: params.landmarks,
         gender: params.gender,
         genderVoice: params.gender,
+        hasOpenMouth: !!params.openURL,
         sourceURL: params.sourceURL,
         path,
         url,
+        openPath: openURL ? `${user.id}/${id}-open.png` : undefined,
+        openURL,
       },
       is_default: false,
     });
@@ -260,7 +304,7 @@ export async function saveCustomAvatar(params: {
     /* offline / tabel belum ada */
   }
 
-  saveLocalCustom(id, { ...params, id, url });
+  saveLocalCustom(id, { ...params, id, url, openURL: openURL || params.openURL });
   return { preset: CUSTOM_PREFIX + id, url };
 }
 
@@ -271,6 +315,8 @@ const LOCAL_KEY = "vs_custom_avatars";
 export type LocalCustomAvatar = {
   id: string;
   dataURL: string;
+  /** render mulut terbuka untuk mouth-swap */
+  openURL?: string;
   name: string;
   landmarks?: FaceLandmarks;
   gender?: "male" | "female" | "auto";

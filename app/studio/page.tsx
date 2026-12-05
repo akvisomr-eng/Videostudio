@@ -181,7 +181,13 @@ function StudioInner() {
   const [photoBusy, setPhotoBusy] = useState<string | null>(null);
   const [genReady, setGenReady] = useState<boolean | null>(null);
   const [customList, setCustomList] = useState<LocalCustomAvatar[]>([]);
-  const [genPreview, setGenPreview] = useState<{ dataURL: string; landmarks?: any; provider: string; name?: string } | null>(null);
+  const [genPreview, setGenPreview] = useState<{
+    dataURL: string;
+    openURL?: string;
+    landmarks?: any;
+    provider: string;
+    name?: string;
+  } | null>(null);
   const [photoRole, setPhotoRole] = useState("guru TK");
   const [photoBg, setPhotoBg] = useState("soft cream pastel");
   const [photoGender, setPhotoGender] = useState<"male" | "female" | "auto">("auto");
@@ -835,7 +841,13 @@ function StudioInner() {
       } else {
         result = await stylizeLocally(file, "#e9dcc6");
       }
-      setGenPreview({ dataURL: result.dataURL, landmarks: result.landmarks, provider: result.provider, name });
+      setGenPreview({
+        dataURL: result.dataURL,
+        openURL: result.openURL,
+        landmarks: result.landmarks,
+        provider: result.provider,
+        name,
+      });
       setPhotoBusy(null);
       toast.push("Avatar dibuat. Periksa hasilnya, lalu simpan.", "ok");
     } catch (e: any) {
@@ -850,6 +862,7 @@ function StudioInner() {
     try {
       const saved = await saveCustomAvatar({
         dataURL: genPreview.dataURL,
+        openURL: (genPreview as any).openURL,
         name: genPreview.name || "Avatar Saya",
         landmarks: genPreview.landmarks,
         gender: photoGender,

@@ -910,7 +910,7 @@ export class SlideRenderer {
           : null;
       const src = pixar ? pixar.file : localURL || customAvatarURL(o.avatar?.preset)!;
       const img = this.getImage(src);
-      const openSrc = pixar ? openMouthFile(pixar.id) : null;
+      const openSrc = pixar ? openMouthFile(pixar.id) : customId ? localCustomOpen(customId) : null;
       const openImg = openSrc ? this.getImage(openSrc) : null;
       if (img && img.complete && img.naturalWidth) {
         const lm = o.avatar?.landmarks || (pixar ? PRESET_LANDMARKS[pixar.id] : undefined);
@@ -1013,6 +1013,17 @@ export class SlideRenderer {
       (this as any)._imgCache.set(src, img);
     }
     return img;
+  }
+}
+
+/** render mulut terbuka untuk avatar kustom (data URL lokal) */
+function localCustomOpen(id: string): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const all = JSON.parse(localStorage.getItem("vs_custom_avatars") || "[]");
+    return (all.find((a: any) => a.id === id)?.openURL as string) || null;
+  } catch {
+    return null;
   }
 }
 

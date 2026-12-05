@@ -92,7 +92,9 @@ export function PortraitAvatar({
       imgRef.current = img;
       setReady(true);
       // muat render mulut terbuka untuk mouth-swap
-      const openSrc = isPixarAvatar(preset) ? openMouthFile(preset) : null;
+      const openSrc = isPixarAvatar(preset)
+        ? openMouthFile(preset)
+        : localCustom?.openURL || null;
       if (openSrc) {
         const o = new Image();
         o.crossOrigin = "anonymous";
