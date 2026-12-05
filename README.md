@@ -12,6 +12,10 @@ siap dibagikan.
 | --- | --- |
 | ![avatar](docs/preview-avatar.png) | ![slides](docs/preview-slides.png) |
 
+| Avatar 3D stylized (Pixar-like) di dalam slide |
+| --- |
+| ![avatar 3d](docs/preview-avatar-3d.png) |
+
 ## Fitur
 
 **Penyerapan sumber (ingest)**
@@ -31,7 +35,9 @@ siap dibagikan.
 - Caption/subtitle otomatis
 
 **Avatar**
-- 6 karakter ilustrasi (bob, short, ponytail, bun, curly, hijab) yang berkedip, menoleh, dan menggerakkan mulut
+- **6 template 3D stylized (Pixar-like)** siap pakai: guru TK, eksekutif, analis data, presenter, dokter, dosen
+  — dilengkapi prompt lengkap untuk membuat karakter baru ([docs/AVATAR_PROMPTS.md](docs/AVATAR_PROMPTS.md))
+- 6 karakter ilustrasi canvas (bob, short, ponytail, bun, curly, hijab) yang berkedip, menoleh, dan menggerakkan mulut
 - 4 ekspresi: hangat, ramah, fokus, formal
 - Digambar murni dengan Canvas 2D — 60 fps, tanpa dependensi AI, tanpa biaya
 - Posisi avatar kontekstual: besar di sampul, kecil di sudut pada slide isi
@@ -100,6 +106,7 @@ lib/
   narasi.ts             generator narasi & caption
   renderer.ts           renderer slide 1600×900 (canvas)
   avatar.ts             ilustrasi & animasi avatar
+  pixar.ts              galeri template avatar 3D + prompt
   export.ts             rekaman video, PDF, PPTX, PNG, script
   autorun.ts            pemutar otomatis + TTS
   store.ts              akses Supabase & penyimpanan lokal

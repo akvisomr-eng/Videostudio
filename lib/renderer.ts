@@ -1,4 +1,5 @@
 import { AVATAR_PRESETS, drawAvatar, rgba, shade, type AvatarState } from "./avatar";
+import { getPixarAvatar, isPixarAvatar } from "./pixar";
 import type { AvatarConfig, Bullet, ChartSpec, Slide, Theme } from "./types";
 
 /** Ruang koordinat virtual (16:9). Semua layout digambar relatif ke sini. */
@@ -230,7 +231,8 @@ export class SlideRenderer {
     }
 
     // chip nama pembawa acara (di atas baseline, tidak menimpa teks)
-    const chip = o.avatar?.name || AVATAR_PRESETS[o.avatar?.preset]?.name || "";
+    const pixarChip = getPixarAvatar(o.avatar?.preset);
+    const chip = o.avatar?.name || pixarChip?.name || AVATAR_PRESETS[o.avatar?.preset]?.name || "";
     if (chip) {
       ctx.font = `600 19px ${FONT_STACK}`;
       const label = chip.split(" — ")[0];
@@ -886,6 +888,100 @@ export class SlideRenderer {
       ctx.fillStyle = g;
       ctx.fillRect(x - size * 0.3, y - size * 0.3, size * 1.6, size * 1.6);
     }
+
+    // ---- Avatar 3D stylized (portrait PNG) dengan animasi ringan ----
+    const pixar = getPixarAvatar(o.avatar?.preset);
+    if (pixar) {
+      const img = this.getImage(pixar.file);
+      if (img && img.complete && img.naturalWidth) {
+        const t = st.t || o.time || 0;
+        const breathe = Math.sin(t * 1.25) * 0.006;
+        const bobY = Math.sin(t * 1.15) * size * 0.006;
+        const sway = Math.sin(t * 0.7) * size * 0.004;
+        const tilt = Math.sin(t * 0.55) * 0.006 + (st.lookX || 0) * 0.004;
+
+        // panggung melingkar + cahaya
+        ctx.save();
+        const plate = ctx.createRadialGradient(
+          x + size / 2,
+          y + size / 2,
+          size * 0.05,
+          x + size / 2,
+          y + size / 2,
+          size * 0.55
+        );
+        plate.addColorStop(0, rgba(pixar.bg, 0.55));
+        plate.addColorStop(0.72, rgba(pixar.bg, 0.22));
+        plate.addColorStop(1, rgba(pixar.bg, 0));
+        ctx.fillStyle = plate;
+        ctx.beginPath();
+        ctx.arc(x + size / 2, y + size / 2, size * 0.55, 0, Math.PI * 2);
+        ctx.fill();
+
+        // cincin aksen
+        ctx.strokeStyle = rgba(o.theme.accent, 0.22);
+        ctx.lineWidth = Math.max(1, size * 0.006);
+        ctx.setLineDash([size * 0.012, size * 0.026]);
+        ctx.beginPath();
+        ctx.arc(x + size / 2, y + size / 2, size * 0.46 + Math.sin(t * 0.9) * size * 0.006, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+
+        // gambar portrait, crop lingkaran agar menyatu dengan slide
+        // crop dari atas: kepala & wajah selalu terlihat penuh
+        const dw = size * (1.06 + breathe);
+        const dh = dw * (img.naturalHeight / img.naturalWidth);
+        const dx = x + (size - dw) / 2 + sway;
+        const dy = y - size * 0.02 + bobY;
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(x + size / 2, y + size / 2, size * 0.5, 0, Math.PI * 2);
+        ctx.clip();
+        ctx.translate(x + size / 2, y + size / 2);
+        ctx.rotate(tilt);
+        ctx.translate(-(x + size / 2), -(y + size / 2));
+        ctx.drawImage(img, dx, dy, dw, dh);
+        // vignette bawah
+        const vg = ctx.createLinearGradient(0, y + size * 0.62, 0, y + size);
+        vg.addColorStop(0, "rgba(4,10,18,0)");
+        vg.addColorStop(1, rgba(o.theme.background || "#0b1220", 0.55));
+        ctx.fillStyle = vg;
+        ctx.fillRect(x, y, size, size);
+        ctx.restore();
+
+        // cincin luar + indikator bicara
+        ctx.strokeStyle = rgba(o.theme.accent, 0.5);
+        ctx.lineWidth = Math.max(1.5, size * 0.008);
+        ctx.beginPath();
+        ctx.arc(x + size / 2, y + size / 2, size * 0.5, 0, Math.PI * 2);
+        ctx.stroke();
+
+        if (st.talking) {
+          const bars = 4;
+          const bw = size * 0.028;
+          const gap = size * 0.018;
+          const totalW = bars * bw + (bars - 1) * gap;
+          const bx = x + size / 2 - totalW / 2;
+          const by = y + size * 0.9;
+          for (let i = 0; i < bars; i++) {
+            const amp = (Math.sin(t * 9 + i * 1.7) * 0.5 + 0.5) * (0.5 + (st.speak || 0.4));
+            const h = size * 0.02 + amp * size * 0.05;
+            ctx.fillStyle = rgba(o.theme.accent, 0.85);
+            ctx.beginPath();
+            roundRect(ctx, bx + i * (bw + gap), by - h, bw, Math.max(size * 0.012, h), bw / 2);
+            ctx.fill();
+          }
+        }
+        ctx.restore();
+        return;
+      }
+      // fallback bila gambar belum termuat
+      ctx.restore();
+      ctx.save();
+    }
+
     drawAvatar(ctx, o.avatar?.preset || "narrator", st, {
       size,
       x,

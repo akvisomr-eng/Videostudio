@@ -19,7 +19,7 @@ import {
   UploadCloud,
   Wand2,
 } from "lucide-react";
-import { AvatarBadge, AvatarStage } from "@/components/AvatarStage";
+import { AvatarAny, AvatarBadge } from "@/components/AvatarStage";
 import { Spinner, useToast } from "@/components/ui";
 import { deleteProject, listProjects } from "@/lib/store";
 import { supabaseBrowser } from "@/lib/supabase/client";
@@ -143,12 +143,12 @@ export default function DashboardPage() {
           </div>
 
           <div className="card flex items-center gap-4 p-6">
-            <AvatarStage size={128} preset={profile?.avatar_preset || "narrator"} talking />
+            <AvatarAny size={128} preset={profile?.avatar_preset || "narrator"} talking />
             <div>
               <p className="text-[10px] uppercase tracking-[0.2em] text-slate-500">Avatar aktif</p>
-              <p className="mt-1 text-sm font-semibold text-white">Ilustrasi bergerak</p>
+              <p className="mt-1 text-sm font-semibold text-white">Ilustrasi & 3D Pixar</p>
               <p className="mt-1 text-[11px] leading-relaxed text-slate-400">
-                Gaya ilustrasi dipilih agar konsisten, hemat biaya, dan jelas bukan deepfake.
+                Dua gaya tersedia: ilustrasi canvas (gratis, ringan) dan portrait 3D stylized Pixar-like.
               </p>
               <Link href="/studio" className="mt-2 inline-flex items-center gap-1 text-[11px] font-semibold text-brand-300">
                 Ganti karakter <ArrowRight size={12} />

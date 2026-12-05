@@ -1,6 +1,8 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
+  // Preview sandbox memakai domain proxy (host *.e2b.app)
+  allowedDevOrigins: ["*.e2b.app", "localhost", "127.0.0.1"],
   eslint: { ignoreDuringBuilds: true },
   typescript: { ignoreBuildErrors: true },
   experimental: { serverActions: { bodySizeLimit: "25mb" } },

@@ -22,7 +22,10 @@ Beberapa file bisa sekaligus — semuanya digabung menjadi satu presentasi.
 Baris dengan format `nilai | label` otomatis menjadi kartu KPI pada layout Statistik.
 
 ## 3. Avatar & tema
-- 6 karakter ilustrasi, 4 ekspresi, nama pembawa acara untuk sampul.
+- **Tab "3D Pixar"**: 6 portrait 3D stylized siap pakai (guru TK, eksekutif, analis, presenter, dokter, dosen)
+  dengan prompt lengkap yang bisa disalin untuk membuat karakter baru. Lihat `docs/AVATAR_PROMPTS.md`.
+- **Tab "Ilustrasi"**: 6 karakter canvas yang bisa berkedip & menggerakkan mulut, plus 4 ekspresi.
+- Nama pembawa acara tampil di sampul.
 - Tema: 6 preset + warna aksen bebas.
 - Rasio: 16:9 (presentasi), 9:16 (Reels), 1:1 (feed). Untuk 9:16 desain dipusatkan.
 

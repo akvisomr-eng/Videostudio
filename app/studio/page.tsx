@@ -41,10 +41,18 @@ import {
   X,
 } from "lucide-react";
 
-import { AvatarStage } from "@/components/AvatarStage";
+import { AvatarAny, AvatarStage, Pixar3DStage, PixarBadge } from "@/components/AvatarStage";
 import { SlideCanvas } from "@/components/SlideCanvas";
 import { Modal, Progress, Spinner, Tabs, useToast } from "@/components/ui";
 import { AVATAR_EXPRESSIONS, AVATAR_PRESETS, animateState, type ExpressionKey } from "@/lib/avatar";
+import {
+  PIXAR_AVATARS,
+  PIXAR_PREFIX,
+  PIXAR_PROMPT_TEMPLATE,
+  PIXAR_PROMPT_VARIABLES,
+  getPixarAvatar,
+  isPixarAvatar,
+} from "@/lib/pixar";
 import { generateDeck } from "@/lib/engine";
 import { extractFromFile, extractUrl, guessKind, fileToDataUrl } from "@/lib/ingest";
 import { fullScript, slideNarration, speechDuration } from "@/lib/narasi";
@@ -127,13 +135,13 @@ function StudioInner() {
   const [projectId, setProjectId] = useState<string | null>(projectIdParam);
 
   const [theme, setTheme] = useState<Theme>({ preset: "aurora", accent: "#12cf90", background: "#0b1220", font: "Inter" });
-  const [avatar, setAvatar] = useState<AvatarConfig>({ preset: "narrator", illustration: true, expression: "warm", name: "" });
+  const [avatar, setAvatar] = useState<AvatarConfig>({ preset: "pixar:eksekutif", illustration: true, expression: "warm", name: "Pak Dirga" });
   const [settings, setSettings] = useState<DeckSettings>({ language: "id", narrator: true, captions: true, music: false, aspect: "16:9" });
 
   const [active, setActive] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [talking, setTalking] = useState(false);
-  const [tab, setTab] = useState<"sumber" | "slide" | "avatar" | "tampilan" | "ekspor">("sumber");
+  const [tab, setTab] = useState<"sumber" | "slide" | "avatar" | "avatar3d" | "tampilan">("sumber");
   const [urlInput, setUrlInput] = useState("");
   const [pasted, setPasted] = useState("");
   const [dragOver, setDragOver] = useState(false);
@@ -145,6 +153,11 @@ function StudioInner() {
   const [autoSavedAt, setAutoSavedAt] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [promptVars, setPromptVars] = useState<Record<string, string>>(() => {
+    const init: Record<string, string> = {};
+    for (const v of PIXAR_PROMPT_VARIABLES) init[v.key] = v.options[0];
+    return init;
+  });
   const slideImageInput = useRef<HTMLInputElement | null>(null);
 
   const playerCanvas = useRef<HTMLCanvasElement | null>(null);
@@ -753,6 +766,13 @@ function StudioInner() {
     });
   }
 
+  function buildPrompt() {
+    return Object.entries(promptVars).reduce(
+      (acc, [k, v]) => acc.replace(`{${k}}`, v),
+      PIXAR_PROMPT_TEMPLATE
+    );
+  }
+
   startPlayRef.current = startPlay;
   saveNowRef.current = saveNow;
 
@@ -825,7 +845,8 @@ function StudioInner() {
               tabs={[
                 { key: "sumber", label: "Sumber", icon: <UploadCloud size={13} /> },
                 { key: "slide", label: "Slide", icon: <Presentation size={13} /> },
-                { key: "avatar", label: "Avatar", icon: <Users size={13} /> },
+                { key: "avatar", label: "Ilustrasi", icon: <Users size={13} /> },
+                { key: "avatar3d", label: "3D Pixar", icon: <Sparkles size={13} /> },
                 { key: "tampilan", label: "Tema", icon: <Palette size={13} /> },
               ]}
             />
@@ -1079,10 +1100,9 @@ function StudioInner() {
                 <div className="rounded-xl border border-white/8 bg-white/[0.02] p-3">
                   <p className="mb-2 text-[11px] font-semibold text-slate-300">Pratinjau langsung</p>
                   <div className="flex justify-center">
-                    <AvatarStage
+                    <AvatarAny
                       size={168}
                       preset={avatar.preset}
-                      expression={avatar.expression}
                       talking={talking || playing}
                       accent={theme.accent}
                     />
@@ -1126,6 +1146,129 @@ function StudioInner() {
                       <option value="en">English</option>
                     </select>
                   </label>
+                </div>
+              </div>
+            )}
+
+            {/* ---------------- AVATAR 3D PIXAR ---------------- */}
+            {tab === "avatar3d" && (
+              <div className="space-y-4">
+                <div className="rounded-xl border border-brand-500/25 bg-brand-500/[0.07] p-3">
+                  <p className="flex items-center gap-1.5 text-[11px] font-semibold text-brand-200">
+                    <Sparkles size={12} /> Avatar 3D stylized (Pixar-like)
+                  </p>
+                  <p className="mt-1 text-[11px] leading-relaxed text-slate-400">
+                    Portrait 3D halus dengan pencahayaan studio. Dianimasikan ringan: napas, parallax, dan indikator
+                    bicara. Gratis — tidak memanggil API berbayar saat presentasi.
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  {PIXAR_AVATARS.map((p) => {
+                    const activeSel = avatar.preset === PIXAR_PREFIX + p.id;
+                    return (
+                      <button
+                        key={p.id}
+                        onClick={() => setAvatar({ ...avatar, preset: PIXAR_PREFIX + p.id, name: p.name })}
+                        className={`overflow-hidden rounded-xl border text-left transition ${
+                          activeSel ? "border-brand-500/70 ring-2 ring-brand-500/25" : "border-white/8 hover:border-white/25"
+                        }`}
+                        style={{ background: `linear-gradient(160deg, ${p.bg}, rgba(11,18,32,.9))` }}
+                      >
+                        <div className="flex justify-center pt-2">
+                          <Pixar3DStage preset={PIXAR_PREFIX + p.id} size={92} round={false} showWave={false} paused />
+                        </div>
+                        <div className="px-2 pb-2 pt-1">
+                          <p className="truncate text-[11px] font-bold text-white">{p.name}</p>
+                          <p className="truncate text-[9px] uppercase tracking-wider" style={{ color: p.accent }}>
+                            {p.role}
+                          </p>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {isPixarAvatar(avatar.preset) && (
+                  <div className="rounded-xl border border-white/8 bg-white/[0.02] p-3">
+                    <div className="mb-2 flex items-center justify-between">
+                      <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Prompt template</p>
+                      <button
+                        onClick={() => {
+                          const p = getPixarAvatar(avatar.preset);
+                          if (!p) return;
+                          navigator.clipboard?.writeText(p.prompt);
+                          toast.push("Prompt disalin.", "ok");
+                        }}
+                        className="text-[10px] font-semibold text-brand-300 hover:text-brand-200"
+                      >
+                        Salin
+                      </button>
+                    </div>
+                    <p className="max-h-24 overflow-y-auto rounded-lg bg-ink-950/70 p-2 text-[10px] leading-relaxed text-slate-400">
+                      {getPixarAvatar(avatar.preset)?.prompt}
+                    </p>
+                    <p className="mt-2 text-[10px] text-slate-500">
+                      Tempel prompt ini ke generator gambar AI untuk menjaga gaya yang sama saat membuat karakter baru.
+                    </p>
+                  </div>
+                )}
+
+                <div className="rounded-xl border border-white/8 bg-white/[0.02] p-3">
+                  <p className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold text-slate-300">
+                    <Wand2 size={12} /> Buat prompt karakter baru
+                  </p>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {PIXAR_PROMPT_VARIABLES.map((v) => (
+                      <label key={v.key} className="block">
+                        <span className="mb-0.5 block text-[9px] uppercase tracking-wider text-slate-500">{v.label}</span>
+                        <select
+                          value={(promptVars as any)[v.key]}
+                          onChange={(e) => setPromptVars({ ...promptVars, [v.key]: e.target.value })}
+                          className="w-full rounded-lg border border-white/10 bg-ink-950 px-1.5 py-1 text-[10px] text-slate-200"
+                        >
+                          {v.options.map((o) => (
+                            <option key={o} value={o}>
+                              {o}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    ))}
+                  </div>
+                  <p className="mt-2 max-h-20 overflow-y-auto rounded-lg bg-ink-950/70 p-2 text-[10px] leading-relaxed text-slate-400">
+                    {buildPrompt()}
+                  </p>
+                  <div className="mt-2 grid grid-cols-2 gap-1.5">
+                    <button
+                      onClick={() => {
+                        navigator.clipboard?.writeText(buildPrompt());
+                        toast.push("Prompt disalin.", "ok");
+                      }}
+                      className="btn-ghost !py-1.5 text-[10px]"
+                    >
+                      <Copy size={11} /> Salin prompt
+                    </button>
+                    <button
+                      onClick={() => {
+                        navigator.clipboard?.writeText(buildPrompt());
+                        toast.push("Prompt disalin ke clipboard.", "ok");
+                      }}
+                      className="btn-primary !py-1.5 text-[10px]"
+                    >
+                      <Sparkles size={11} /> Pakai
+                    </button>
+                  </div>
+                </div>
+
+                <div className="rounded-xl border border-white/8 bg-white/[0.02] p-3">
+                  <p className="mb-2 text-[11px] font-semibold text-slate-300">Pratinjau langsung</p>
+                  <div className="flex justify-center">
+                    <AvatarAny size={180} preset={avatar.preset} talking={talking || playing} accent={theme.accent} />
+                  </div>
+                  <p className="mt-2 text-center text-[10px] text-slate-500">
+                    {getPixarAvatar(avatar.preset)?.role || AVATAR_PRESETS[avatar.preset]?.tagline}
+                  </p>
                 </div>
               </div>
             )}

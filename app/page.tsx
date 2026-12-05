@@ -21,7 +21,8 @@ import {
   Wand2,
 } from "lucide-react";
 import { useEffect, useState } from "react";
-import { AvatarStage } from "@/components/AvatarStage";
+import { AvatarStage, Pixar3DStage } from "@/components/AvatarStage";
+import { PIXAR_AVATARS, PIXAR_PREFIX } from "@/lib/pixar";
 import { AVATAR_PRESETS } from "@/lib/avatar";
 import { supabaseBrowser } from "@/lib/supabase/client";
 
@@ -107,6 +108,7 @@ export default function LandingPage() {
           <a href="#fitur" className="transition hover:text-white">Fitur</a>
           <a href="#alur" className="transition hover:text-white">Cara Kerja</a>
           <a href="#avatar" className="transition hover:text-white">Avatar</a>
+          <a href="#avatar-3d" className="transition hover:text-white">Avatar 3D</a>
           <a href="#harga" className="transition hover:text-white">Biaya</a>
           <Link href="/panduan" className="transition hover:text-white">Panduan</Link>
         </nav>
@@ -319,6 +321,52 @@ export default function LandingPage() {
                 <p className="text-[9px] uppercase tracking-wider text-slate-500">{p.name.split(" — ")[1]}</p>
               </div>
             ))}
+          </div>
+        </div>
+      </section>
+
+      {/* AVATAR 3D PIXAR */}
+      <section id="avatar-3d" className="relative z-10 mx-auto max-w-7xl px-6 pb-16">
+        <div className="card overflow-hidden p-8">
+          <div className="grid items-center gap-8 lg:grid-cols-[.85fr_1.15fr]">
+            <div>
+              <p className="chip mb-3 border-accent-400/30 bg-accent-400/10 text-accent-400">
+                <Sparkles size={12} /> Gaya 3D stylized
+              </p>
+              <h2 className="font-display text-2xl font-extrabold tracking-tight text-white sm:text-3xl">
+                Template avatar 3D ala Pixar
+              </h2>
+              <p className="mt-3 text-sm leading-relaxed text-slate-400">
+                Enam portrait 3D siap pakai — guru TK, eksekutif, analis data, presenter, dokter, dan dosen — dengan
+                pencahayaan studio dan latar pastel bersih. Setiap template menyertakan prompt lengkap sehingga Anda
+                bisa membuat karakter baru dengan gaya yang sama di generator gambar AI mana pun.
+              </p>
+              <div className="mt-5 flex flex-wrap gap-2">
+                <span className="chip">Upper body portrait</span>
+                <span className="chip">Soft studio lighting</span>
+                <span className="chip">Prompt siap tempel</span>
+              </div>
+              <Link href="/studio?demo=1" className="btn-primary mt-6">
+                Coba di Studio <ArrowRight size={16} />
+              </Link>
+            </div>
+            <div className="grid grid-cols-3 gap-2.5">
+              {PIXAR_AVATARS.map((a) => (
+                <div
+                  key={a.id}
+                  className="overflow-hidden rounded-2xl border border-white/8 p-1.5"
+                  style={{ background: `linear-gradient(160deg, ${a.bg}, rgba(11,18,32,.85))` }}
+                >
+                  <div className="flex justify-center">
+                    <Pixar3DStage preset={PIXAR_PREFIX + a.id} size={96} round={false} showWave={false} paused />
+                  </div>
+                  <p className="mt-1 truncate px-1 text-[10px] font-bold text-white">{a.name}</p>
+                  <p className="truncate px-1 pb-1 text-[8px] uppercase tracking-wider" style={{ color: a.accent }}>
+                    {a.role.split(" / ")[0]}
+                  </p>
+                </div>
+              ))}
+            </div>
           </div>
         </div>
       </section>
