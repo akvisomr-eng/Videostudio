@@ -1,0 +1,274 @@
+"use client";
+
+import Link from "next/link";
+import {
+  ArrowLeft,
+  ArrowRight,
+  BookOpen,
+  Captions,
+  CheckCircle2,
+  Clock,
+  Download,
+  FileText,
+  Film,
+  Globe2,
+  Image as ImageIcon,
+  Keyboard,
+  Layers,
+  Lightbulb,
+  Link2,
+  Mic,
+  Palette,
+  Presentation,
+  Sparkles,
+  UploadCloud,
+  Users,
+  Wand2,
+} from "lucide-react";
+
+const STEPS = [
+  {
+    n: "01",
+    icon: UploadCloud,
+    title: "Siapkan bahan",
+    body: "Kumpulkan PDF laporan, slide lama (ekspor ke PDF), foto/scan dokumen, atau tautan artikel. Dokumen dengan struktur judul (H1/H2) menghasilkan slide paling rapi.",
+    tips: [
+      "PDF hasil scan tetap bisa dipakai — teks dibaca lewat OCR, gambar dipakai sebagai visual slide.",
+      "Beberapa file sekaligus boleh: seluruh isinya digabung menjadi satu presentasi.",
+    ],
+  },
+  {
+    n: "02",
+    icon: Wand2,
+    title: "Biarkan mesin menyusun",
+    body: "Videostudio memecah dokumen menjadi bagian, menulis judul, mengambil poin penting, mendeteksi angka/grafik, lalu menambahkan sampul, agenda, dan penutup otomatis.",
+    tips: [
+      "Angka seperti “45%” atau “Rp 4,8 miliar” otomatis jadi kartu statistik atau grafik.",
+      "Gunakan “Susun Ulang Semua Slide” setelah menambah sumber baru.",
+    ],
+  },
+  {
+    n: "03",
+    icon: Users,
+    title: "Pilih avatar & tema",
+    body: "Pilih satu dari 6 karakter ilustrasi, atur ekspresi, warna aksen, dan rasio (16:9, 9:16 untuk Reels, atau 1:1).",
+    tips: [
+      "Avatar bergaya ilustrasi bergerak: berkedip, menoleh, dan menggerakkan mulut mengikuti narasi.",
+      "Nama pembawa acara muncul di sampul agar presentasi terasa personal.",
+    ],
+  },
+  {
+    n: "04",
+    icon: Mic,
+    title: "Rapikan narasi",
+    body: "Setiap slide punya narasi otomatis. Klik “Gunakan narasi ini” untuk memakai versi mesin, atau tulis sendiri. Klik “Sesuaikan narasi” agar durasi slide mengikuti panjang kalimat.",
+    tips: [
+      "Narasi juga menjadi caption di video, sehingga tetap jelas tanpa suara.",
+      "Bahasa narasi bisa Indonesia atau Inggris.",
+    ],
+  },
+  {
+    n: "05",
+    icon: Film,
+    title: "Rekam & bagikan",
+    body: "Rekam video langsung di browser, unduh PDF/PowerPoint/gambar, ekspor script narasi, atau buat tautan publik untuk diputar kapan saja.",
+    tips: [
+      "Perekaman memakai Chrome/Edge terbaru selama 1× durasi presentasi; jangan tutup tab.",
+      "Tautan publik mencatat jumlah tayangan untuk evaluasi.",
+    ],
+  },
+];
+
+const KEYCAPS = [
+  ["← / →", "Slide sebelumnya / berikutnya"],
+  ["Spasi", "Putar / berhenti"],
+  ["Ctrl / ⌘ + S", "Simpan"],
+  ["Shift + /", "Pintasan"],
+];
+
+const FAQ = [
+  {
+    q: "Apakah benar-benar gratis?",
+    a: "Ya. Ekstraksi dokumen, penyusunan slide, avatar canvas, sampai perekaman video berjalan di peramban Anda. Yang memakai kuota hanyalah penyimpanan proyek di Supabase (paket gratis) dan pengambilan teks dari URL.",
+  },
+  {
+    q: "Kenapa memakai ilustrasi, bukan wajah realistis?",
+    a: "Gaya ilustrasi lebih jujur (bukan deepfake), ringan diproses, dan tidak memerlukan GPU atau layanan berbayar. Saat anggaran tersedia, mesin avatar pihak ketiga bisa dipasang tanpa mengubah alur kerja.",
+  },
+  {
+    q: "Format apa yang bisa diunggah?",
+    a: "PDF, DOCX, TXT, MD, CSV, dan gambar (PNG/JPG/WebP). URL artikel juga didukung.",
+  },
+  {
+    q: "Bagaimana data saya disimpan?",
+    a: "Proyek, slide, sumber, dan hasil rekaman disimpan di workspace Supabase LSI Enterprise dengan Row Level Security — hanya akun Anda yang bisa membacanya. Mode demo menyimpan data di perangkat Anda saja.",
+  },
+  {
+    q: "Bisakah hasilnya diedit di PowerPoint?",
+    a: "Ekspor .pptx menghasilkan tiap slide sebagai gambar resolusi tinggi plus catatan pembicara di panel notes, sehingga bisa langsung dipresentasikan atau ditambahi anotasi.",
+  },
+];
+
+export default function PanduanPage() {
+  return (
+    <div className="min-h-screen bg-ink-950">
+      <div className="pointer-events-none absolute inset-x-0 top-0 h-72 glow-ring" />
+      <header className="relative z-10 border-b border-white/8">
+        <div className="mx-auto flex h-16 max-w-5xl items-center gap-3 px-5">
+          <Link href="/" className="btn-ghost !px-2.5 !py-2">
+            <ArrowLeft size={16} />
+          </Link>
+          <div className="flex items-center gap-2.5">
+            <div className="grid h-9 w-9 place-items-center rounded-xl bg-brand-500/15 ring-1 ring-brand-500/30">
+              <BookOpen size={17} className="text-brand-300" />
+            </div>
+            <div className="leading-tight">
+              <p className="text-sm font-bold text-white">Panduan Videostudio</p>
+              <p className="text-[10px] uppercase tracking-[0.2em] text-slate-500">LSI Enterprise</p>
+            </div>
+          </div>
+          <Link href="/studio?demo=1" className="btn-primary ml-auto !py-2 text-xs">
+            Coba demo <ArrowRight size={14} />
+          </Link>
+        </div>
+      </header>
+
+      <main className="relative z-10 mx-auto max-w-5xl px-5 py-10">
+        <div className="max-w-2xl">
+          <p className="chip mb-3">
+            <Sparkles size={12} /> Panduan singkat
+          </p>
+          <h1 className="font-display text-3xl font-extrabold tracking-tight text-white sm:text-4xl">
+            Dari dokumen ke presentasi video dalam 5 langkah
+          </h1>
+          <p className="mt-3 text-sm leading-relaxed text-slate-400">
+            Panduan ini disusun untuk tim LSI Enterprise. Tidak perlu pelatihan khusus: setiap langkah punya
+            tombol yang jelas dan bisa dibatalkan.
+          </p>
+        </div>
+
+        <div className="mt-10 space-y-3">
+          {STEPS.map((s) => (
+            <div key={s.n} className="card p-6">
+              <div className="flex items-start gap-4">
+                <div className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-brand-500/12 text-brand-300">
+                  <s.icon size={19} />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-baseline gap-2">
+                    <span className="font-display text-sm font-extrabold text-brand-500/50">{s.n}</span>
+                    <h2 className="text-base font-semibold text-white">{s.title}</h2>
+                  </div>
+                  <p className="mt-1.5 text-sm leading-relaxed text-slate-400">{s.body}</p>
+                  <ul className="mt-3 space-y-1.5">
+                    {s.tips.map((t) => (
+                      <li key={t} className="flex items-start gap-2 text-[12px] text-slate-400">
+                        <Lightbulb size={13} className="mt-0.5 shrink-0 text-amber-300/80" />
+                        <span>{t}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+
+        {/* format & fitur */}
+        <section className="mt-10 grid gap-3 sm:grid-cols-2">
+          <div className="card p-5">
+            <p className="mb-3 flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.16em] text-slate-400">
+              <Layers size={13} /> Sumber yang didukung
+            </p>
+            <ul className="space-y-2 text-xs text-slate-400">
+              {[
+                [FileText, "PDF — teks per halaman + pratinjau halaman"],
+                [FileText, "DOCX — struktur judul & paragraf"],
+                [ImageIcon, "PNG/JPG/WebP — OCR + slide visual"],
+                [Globe2, "URL artikel — ekstraksi teks utama"],
+                [Layers, "Teks tempel — langsung jadi deck"],
+              ].map(([Icon, t]: any) => (
+                <li key={t} className="flex items-center gap-2">
+                  <Icon size={14} className="text-brand-300/80" /> {t}
+                </li>
+              ))}
+            </ul>
+          </div>
+          <div className="card p-5">
+            <p className="mb-3 flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.16em] text-slate-400">
+              <Download size={13} /> Hasil yang bisa diambil
+            </p>
+            <ul className="space-y-2 text-xs text-slate-400">
+              {[
+                [Film, "Video presentasi (.webm) — direkam di browser"],
+                [FileText, "PDF slide resolusi cetak"],
+                [Presentation, "PowerPoint (.pptx) + catatan pembicara"],
+                [ImageIcon, "Gambar PNG tiap slide (1920px)"],
+                [Link2, "Tautan publik dengan statistik tayangan"],
+              ].map(([Icon, t]: any) => (
+                <li key={t} className="flex items-center gap-2">
+                  <Icon size={14} className="text-brand-300/80" /> {t}
+                </li>
+              ))}
+            </ul>
+          </div>
+        </section>
+
+        {/* pintasan */}
+        <section className="card mt-3 p-5">
+          <p className="mb-3 flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.16em] text-slate-400">
+            <Keyboard size={13} /> Pintasan keyboard
+          </p>
+          <div className="grid gap-2 sm:grid-cols-2">
+            {KEYCAPS.map(([k, v]) => (
+              <div key={k} className="flex items-center justify-between rounded-lg border border-white/8 bg-white/[0.02] px-3 py-2">
+                <kbd className="rounded-md border border-white/15 bg-ink-950 px-2 py-0.5 text-[11px] font-semibold text-slate-300">{k}</kbd>
+                <span className="text-xs text-slate-400">{v}</span>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        {/* FAQ */}
+        <section className="mt-10">
+          <h2 className="mb-4 text-sm font-bold uppercase tracking-[0.14em] text-slate-400">Pertanyaan umum</h2>
+          <div className="space-y-2">
+            {FAQ.map((f) => (
+              <details key={f.q} className="card group p-5">
+                <summary className="flex cursor-pointer list-none items-center justify-between gap-4 text-sm font-semibold text-white">
+                  {f.q}
+                  <span className="text-brand-300 transition group-open:rotate-45">+</span>
+                </summary>
+                <p className="mt-3 text-xs leading-relaxed text-slate-400">{f.a}</p>
+              </details>
+            ))}
+          </div>
+        </section>
+
+        <section className="card mt-10 flex flex-col items-center gap-4 p-8 text-center">
+          <div className="flex gap-2 text-brand-300">
+            <Palette size={18} />
+            <Captions size={18} />
+            <Clock size={18} />
+          </div>
+          <h2 className="text-lg font-bold text-white">Siap mencoba dengan dokumen Anda sendiri?</h2>
+          <p className="max-w-md text-xs text-slate-400">
+            Gunakan mode demo untuk mencoba tanpa akun, atau masuk untuk menyimpan proyek di workspace LSI Enterprise.
+          </p>
+          <div className="flex flex-wrap justify-center gap-2">
+            <Link href="/studio?demo=1" className="btn-ghost">
+              <Wand2 size={15} /> Mode demo
+            </Link>
+            <Link href="/login?mode=signup" className="btn-primary">
+              Mulai dengan akun <ArrowRight size={15} />
+            </Link>
+          </div>
+        </section>
+
+        <div className="mt-8 flex items-center justify-center gap-2 text-[11px] text-slate-600">
+          <CheckCircle2 size={12} /> Semua proses inti berjalan tanpa biaya layanan pihak ketiga.
+        </div>
+      </main>
+    </div>
+  );
+}

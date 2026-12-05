@@ -1,0 +1,1515 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  Bot,
+  Captions,
+  CheckCircle2,
+  Clapperboard,
+  Clock,
+  Download,
+  FileText,
+  Film,
+  Globe2,
+  Image as ImageIcon,
+  Layers,
+  Link2,
+  Loader2,
+  Mic,
+  MonitorPlay,
+  Palette,
+  Pause,
+  Play,
+  Plus,
+  Presentation,
+  RefreshCw,
+  Save,
+  Sparkles,
+  Square,
+  Copy,
+  Keyboard,
+  ImagePlus,
+  Trash2,
+  Type,
+  UploadCloud,
+  Users,
+  Wand2,
+  X,
+} from "lucide-react";
+
+import { AvatarStage } from "@/components/AvatarStage";
+import { SlideCanvas } from "@/components/SlideCanvas";
+import { Modal, Progress, Spinner, Tabs, useToast } from "@/components/ui";
+import { AVATAR_EXPRESSIONS, AVATAR_PRESETS, animateState, type ExpressionKey } from "@/lib/avatar";
+import { generateDeck } from "@/lib/engine";
+import { extractFromFile, extractUrl, guessKind, fileToDataUrl } from "@/lib/ingest";
+import { fullScript, slideNarration, speechDuration } from "@/lib/narasi";
+import { autoplay } from "@/lib/autorun";
+import {
+  downloadBlob,
+  exportImages,
+  exportPdf,
+  exportPptx,
+  exportScript,
+  recordPresentation,
+} from "@/lib/export";
+import {
+  createProject,
+  createRenderRecord,
+  createShareLink,
+  finishRenderRecord,
+  loadLocal,
+  logActivity,
+  saveDeck,
+  saveLocal,
+  saveSources,
+  uploadRenderBlob,
+  uploadSourceFile,
+  currentUser,
+} from "@/lib/store";
+import { supabaseBrowser } from "@/lib/supabase/client";
+import {
+  THEME_PRESETS,
+  aspectSize,
+  fmtDuration,
+  totalDuration,
+  type AvatarConfig,
+  type DeckSettings,
+  type Slide,
+  type SlideKind,
+  type Source,
+  type SourceKind,
+  type Theme,
+} from "@/lib/types";
+
+const SOURCE_ICON: Record<string, any> = {
+  pdf: FileText,
+  docx: FileText,
+  image: ImageIcon,
+  url: Globe2,
+  text: Type,
+};
+
+const LAYOUT_LABEL: Record<SlideKind, string> = {
+  cover: "Sampul",
+  agenda: "Agenda",
+  bullets: "Poin",
+  stats: "Statistik",
+  quote: "Kutipan",
+  compare: "Perbandingan",
+  chart: "Grafik",
+  image: "Gambar",
+  timeline: "Timeline",
+  closing: "Penutup",
+};
+
+function StudioInner() {
+  const router = useRouter();
+  const params = useSearchParams();
+  const demo = params.get("demo") === "1";
+  const projectIdParam = params.get("project");
+  const toast = useToast();
+
+  const [ready, setReady] = useState(false);
+  const [isDemo, setIsDemo] = useState(demo);
+  const [user, setUser] = useState<any>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [progress, setProgress] = useState(0);
+
+  const [title, setTitle] = useState("Presentasi Baru");
+  const [sources, setSources] = useState<Source[]>([]);
+  const [slides, setSlides] = useState<Slide[]>([]);
+  const [summary, setSummary] = useState("");
+  const [projectId, setProjectId] = useState<string | null>(projectIdParam);
+
+  const [theme, setTheme] = useState<Theme>({ preset: "aurora", accent: "#12cf90", background: "#0b1220", font: "Inter" });
+  const [avatar, setAvatar] = useState<AvatarConfig>({ preset: "narrator", illustration: true, expression: "warm", name: "" });
+  const [settings, setSettings] = useState<DeckSettings>({ language: "id", narrator: true, captions: true, music: false, aspect: "16:9" });
+
+  const [active, setActive] = useState(0);
+  const [playing, setPlaying] = useState(false);
+  const [talking, setTalking] = useState(false);
+  const [tab, setTab] = useState<"sumber" | "slide" | "avatar" | "tampilan" | "ekspor">("sumber");
+  const [urlInput, setUrlInput] = useState("");
+  const [pasted, setPasted] = useState("");
+  const [dragOver, setDragOver] = useState(false);
+  const [previewSlide, setPreviewSlide] = useState<Slide | null>(null);
+  const [exportModal, setExportModal] = useState(false);
+  const [recording, setRecording] = useState(false);
+  const [shareUrl, setShareUrl] = useState("");
+  const [tick, setTick] = useState(0);
+  const [autoSavedAt, setAutoSavedAt] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const slideImageInput = useRef<HTMLInputElement | null>(null);
+
+  const playerCanvas = useRef<HTMLCanvasElement | null>(null);
+  const startPlayRef = useRef<() => void>(() => {});
+  const saveNowRef = useRef<() => void>(() => {});
+  const playHandle = useRef<any>(null);
+  const recordHandle = useRef<any>(null);
+  const fileInput = useRef<HTMLInputElement | null>(null);
+
+  /* ------------------------------- init ------------------------------- */
+  useEffect(() => {
+    let mounted = true;
+    (async () => {
+      if (demo) {
+        setIsDemo(true);
+        const local = loadLocal();
+        if (local && mounted) {
+          if (local.project?.title) setTitle(local.project.title);
+          if (local.project?.theme) setTheme(local.project.theme as Theme);
+          if (local.project?.avatar) setAvatar(local.project.avatar as AvatarConfig);
+          if (local.project?.settings) setSettings(local.project.settings as DeckSettings);
+          if (local.slides?.length) setSlides(local.slides);
+          if (local.sources?.length) setSources(local.sources);
+          if (local.summary) setSummary(local.summary);
+        }
+        setReady(true);
+        return;
+      }
+      try {
+        const sb = supabaseBrowser();
+        const { data } = await sb.auth.getUser();
+        if (!data.user) {
+          router.replace("/login?next=/studio" + (projectIdParam ? `?project=${projectIdParam}` : ""));
+          return;
+        }
+        setUser(data.user);
+        if (projectIdParam) {
+          const { data: pr } = await sb.from("projects").select("*").eq("id", projectIdParam).maybeSingle();
+          if (pr) {
+            setTitle(pr.title);
+            setTheme(pr.theme as Theme);
+            setAvatar({ ...(pr.avatar as AvatarConfig), illustration: true });
+            setSettings(pr.settings as DeckSettings);
+            const { data: decks } = await sb
+              .from("decks")
+              .select("*")
+              .eq("project_id", pr.id)
+              .order("created_at", { ascending: false })
+              .limit(1);
+            const deck = (decks || [])[0];
+            if (deck) {
+              const { data: sl } = await sb.from("slides").select("*").eq("deck_id", deck.id).order("position");
+              setSlides((sl || []) as Slide[]);
+            }
+            const { data: sr } = await sb.from("sources").select("*").eq("project_id", pr.id).order("created_at");
+            setSources((sr || []) as Source[]);
+            setProjectId(pr.id);
+          }
+        }
+      } catch (e: any) {
+        toast.push("Gagal memuat workspace: " + (e?.message || e), "err");
+      } finally {
+        if (mounted) setReady(true);
+      }
+    })();
+    return () => {
+      mounted = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  /* pintasan keyboard */
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      const el = e.target as HTMLElement;
+      if (el && /input|textarea|select/i.test(el.tagName)) return;
+      if (e.key === "ArrowRight") {
+        e.preventDefault();
+        setActive((i) => Math.min(slides.length - 1, i + 1));
+      } else if (e.key === "ArrowLeft") {
+        e.preventDefault();
+        setActive((i) => Math.max(0, i - 1));
+      } else if (e.key === " ") {
+        e.preventDefault();
+        startPlayRef.current?.();
+      } else if (e.key.toLowerCase() === "s" && (e.metaKey || e.ctrlKey)) {
+        e.preventDefault();
+        saveNowRef.current?.();
+      } else if (e.key === "?" || (e.key === "/" && e.shiftKey)) {
+        setShortcutsOpen(true);
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [slides.length]);
+
+  /* autosave (mode demo: lokal; login: Supabase) */
+  useEffect(() => {
+    if (!ready || !slides.length) return;
+    const id = setTimeout(async () => {
+      if (isDemo) {
+        persistLocal();
+        setAutoSavedAt(new Date().toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" }));
+        return;
+      }
+      if (!user) return;
+      try {
+        setSaving(true);
+        let pid = projectId;
+        if (!pid) {
+          const pr = await createProject({ title, summary, theme, avatar, settings });
+          pid = pr?.id || null;
+          if (pid) {
+            setProjectId(pid);
+            const url = new URL(window.location.href);
+            url.searchParams.set("project", pid);
+            window.history.replaceState({}, "", url.toString());
+          }
+        }
+        if (pid) {
+          const sb = supabaseBrowser();
+          await sb.from("projects").update({ title, summary, theme, avatar, settings, slide_count: slides.length }).eq("id", pid);
+          await saveDeck(pid, slides, title);
+          setAutoSavedAt(new Date().toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" }));
+        }
+      } catch {
+        /* diamkan, simpan manual tetap tersedia */
+      } finally {
+        setSaving(false);
+      }
+    }, 1400);
+    return () => clearTimeout(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [slides, theme, avatar, settings, title, ready]);
+
+  /* animasi halus untuk pratinjau (waktu animasi) */
+  useEffect(() => {
+    const id = setInterval(() => setTick((t) => t + 1), 120);
+    return () => clearInterval(id);
+  }, []);
+
+  const activeSlide = slides[active] || null;
+  const total = useMemo(() => totalDuration(slides as any), [slides]);
+
+  const persistLocal = useCallback(
+    (nextSlides = slides, nextSources = sources, extra: any = {}) => {
+      if (!isDemo) return;
+      saveLocal({
+        project: { title, theme, avatar, settings, ...extra },
+        slides: nextSlides,
+        sources: nextSources,
+        summary,
+      });
+    },
+    [isDemo, title, theme, avatar, settings, slides, sources, summary]
+  );
+
+  useEffect(() => {
+    if (isDemo && ready) persistLocal();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [slides, sources, title, theme, avatar, settings, ready]);
+
+  /* ------------------------------ sumber ------------------------------ */
+
+  async function handleFiles(files: FileList | File[]) {
+    const list = Array.from(files);
+    if (!list.length) return;
+    setBusy("Mengekstrak dokumen…");
+    setProgress(0);
+    const newSources: Source[] = [];
+    const texts: string[] = [];
+
+    for (const file of list) {
+      try {
+        const { kind, result } = await extractFromFile(file, (p) => setProgress(p * 100));
+        if (kind === "unsupported") {
+          toast.push(`${file.name}: format belum didukung.`, "err");
+          continue;
+        }
+        let storagePath: string | null = null;
+        if (!isDemo && projectId) {
+          storagePath = await uploadSourceFile(projectId, file);
+        }
+        newSources.push({
+          kind: kind as SourceKind,
+          name: file.name,
+          storage_path: storagePath,
+          page_count: result.pageCount || null,
+          char_count: result.text.length,
+          extracted_text: result.text,
+          meta: result.meta || {},
+        });
+        if (result.text) texts.push(result.text);
+        else if (result.images?.length) {
+          // gambar tanpa OCR → tetap bisa jadi slide visual
+          texts.push(`[[GAMBAR:${file.name}]]`);
+        }
+      } catch (e: any) {
+        toast.push(`${file.name}: ${e?.message || "gagal diekstrak"}`, "err");
+      }
+    }
+
+    setProgress(0);
+    setBusy(null);
+    if (!newSources.length) return;
+
+    const merged = [...sources, ...newSources];
+    setSources(merged);
+    toast.push(`${newSources.length} sumber berhasil dibaca.`, "ok");
+
+    await buildDeck(texts.join("\n\n"), merged);
+  }
+
+  async function addUrl() {
+    const raw = urlInput.trim();
+    if (!raw) return;
+    if (!/^https?:\/\//i.test(raw)) {
+      toast.push("URL harus dimulai dengan http:// atau https://", "err");
+      return;
+    }
+    setBusy("Mengambil isi halaman…");
+    try {
+      const res = await extractUrl(raw);
+      const src: Source = {
+        kind: "url",
+        name: res.meta?.title || raw,
+        source_url: raw,
+        char_count: res.text.length,
+        extracted_text: res.text,
+        meta: { siteName: res.meta?.siteName, images: res.meta?.images },
+      };
+      const merged = [...sources, src];
+      setSources(merged);
+      setUrlInput("");
+      toast.push("Halaman berhasil diambil.", "ok");
+      await buildDeck([...sources.map((s) => s.extracted_text || ""), res.text].join("\n\n"), merged);
+    } catch (e: any) {
+      toast.push(e?.message || "Gagal mengambil URL", "err");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function addPasted() {
+    const text = pasted.trim();
+    if (text.length < 40) {
+      toast.push("Tempel teks minimal 40 karakter.", "err");
+      return;
+    }
+    const src: Source = {
+      kind: "text",
+      name: text.slice(0, 48).replace(/\s+/g, " ") + "…",
+      char_count: text.length,
+      extracted_text: text,
+      meta: {},
+    };
+    const merged = [...sources, src];
+    setSources(merged);
+    setPasted("");
+    await buildDeck([...sources.map((s) => s.extracted_text || ""), text].join("\n\n"), merged);
+  }
+
+  async function buildDeck(fullText: string, activeSources = sources) {
+    if (!fullText || fullText.replace(/\[\[.*?\]\]/g, "").trim().length < 60) {
+      toast.push("Teks terlalu pendek untuk dijadikan presentasi.", "err");
+      return;
+    }
+    setBusy("Menyusun slide & narasi…");
+    await new Promise((r) => setTimeout(r, 260));
+
+    const { slides: deck, summary: sm } = generateDeck(fullText, {
+      title: title !== "Presentasi Baru" ? title : undefined,
+      language: settings.language,
+      maxBullets: 4,
+    });
+
+    // sisipkan gambar dari sumber gambar ke slide akhir (visual)
+    const imageSources = activeSources.filter((s) => s.kind === "image" && s.meta?.imageUrl);
+    imageSources.slice(0, 3).forEach((img, i) => {
+      deck.splice(Math.min(deck.length - 1, 2 + i), 0, {
+        id: `img_${Date.now()}_${i}`,
+        position: 0,
+        layout: "image",
+        title: img.name.replace(/\.[a-z0-9]+$/i, ""),
+        subtitle: null,
+        bullets: img.extracted_text
+          ? img.extracted_text.split(/[.;]/).slice(0, 3).map((t) => ({ text: t.trim() })).filter((b) => b.text.length > 8)
+          : [{ text: "Visual pendukung dari dokumen Anda." }],
+        notes: img.extracted_text?.slice(0, 400) || null,
+        chart: null,
+        image_url: img.meta?.imageUrl || null,
+        image_prompt: img.name,
+        duration_sec: 14,
+      });
+    });
+
+    deck.forEach((s, i) => (s.position = i));
+    const newTitle =
+      title !== "Presentasi Baru"
+        ? title
+        : deck[0]?.title?.slice(0, 70) || "Presentasi Baru";
+
+    setSlides(deck);
+    setTitle(newTitle);
+    setSummary(sm);
+    setActive(0);
+    setTab("slide");
+    setBusy(null);
+    toast.push(`${deck.length} slide berhasil dibuat.`, "ok");
+
+    // simpan ke Supabase bila login
+    if (!isDemo && user) {
+      try {
+        let pid = projectId;
+        if (!pid) {
+          const pr = await createProject({ title: newTitle, summary: sm, theme, avatar, settings });
+          if (pr) {
+            pid = pr.id;
+            setProjectId(pr.id);
+            const url = new URL(window.location.href);
+            url.searchParams.set("project", pr.id);
+            window.history.replaceState({}, "", url.toString());
+          }
+        }
+        if (pid) {
+          await saveDeck(pid, deck, newTitle);
+          await saveSources(
+            pid,
+            activeSources.map((s) => ({
+              ...s,
+              extracted_text: (s.extracted_text || "").slice(0, 200000),
+              meta: { ...(s.meta || {}), imageUrl: s.meta?.imageUrl?.slice(0, 512000) },
+            }))
+          );
+          await logActivity("generate_deck", pid, { slides: deck.length });
+        }
+      } catch (e: any) {
+        toast.push("Tersimpan lokal, tapi gagal sinkron ke Supabase: " + (e?.message || e), "err");
+        saveLocal({ project: { title: newTitle, theme, avatar, settings }, slides: deck, sources: activeSources, summary: sm });
+      }
+    }
+  }
+
+  /* ------------------------- edit slide ------------------------- */
+
+  function patchSlide(idx: number, patch: Partial<Slide>) {
+    setSlides((prev) => prev.map((s, i) => (i === idx ? { ...s, ...patch } : s)));
+  }
+
+  function moveSlide(idx: number, dir: -1 | 1) {
+    const j = idx + dir;
+    if (j < 0 || j >= slides.length) return;
+    const next = [...slides];
+    [next[idx], next[j]] = [next[j], next[idx]];
+    next.forEach((s, i) => (s.position = i));
+    setSlides(next);
+    setActive(j);
+  }
+
+  function removeSlide(idx: number) {
+    const next = slides.filter((_, i) => i !== idx);
+    next.forEach((s, i) => (s.position = i));
+    setSlides(next);
+    setActive(Math.max(0, Math.min(active, next.length - 1)));
+  }
+
+  function addSlide() {
+    const s: Slide = {
+      id: `new_${Date.now()}`,
+      position: slides.length,
+      layout: "bullets",
+      title: "Slide Baru",
+      subtitle: null,
+      bullets: [{ text: "Tulis poin pertama di sini." }],
+      notes: null,
+      chart: null,
+      image_url: null,
+      image_prompt: null,
+      duration_sec: 14,
+    };
+    setSlides([...slides, s]);
+    setActive(slides.length);
+  }
+
+  function duplicateSlide(idx: number) {
+    const src = slides[idx];
+    if (!src) return;
+    const copy: Slide = { ...src, id: `cp_${Date.now()}`, position: idx + 1 };
+    const next = [...slides];
+    next.splice(idx + 1, 0, copy);
+    next.forEach((s2, i) => (s2.position = i));
+    setSlides(next);
+    setActive(idx + 1);
+    toast.push("Slide diduplikasi.", "ok");
+  }
+
+  async function attachImageToSlide(file: File) {
+    try {
+      const data = await fileToDataUrl(file);
+      patchSlide(active, { image_url: data, layout: activeSlide?.layout === "cover" ? "image" : (activeSlide?.layout || "image") });
+      toast.push("Gambar ditambahkan ke slide.", "ok");
+    } catch {
+      toast.push("Gagal membaca gambar.", "err");
+    }
+  }
+
+  function regenerateNarration() {
+    const updated = slides.map((s, i) => ({
+      ...s,
+      notes: slideNarration(s, i, slides.length, settings.language),
+    }));
+    setSlides(updated);
+    toast.push("Narasi diperbarui untuk semua slide.", "ok");
+  }
+
+  async function regenerateAll() {
+    const text = sources.map((s) => s.extracted_text || "").join("\n\n");
+    if (!text.trim()) {
+      toast.push("Belum ada sumber teks.", "err");
+      return;
+    }
+    await buildDeck(text, sources);
+  }
+
+  async function saveNow() {
+    if (isDemo) {
+      persistLocal();
+      toast.push("Tersimpan di perangkat ini.", "ok");
+      return;
+    }
+    if (!user) return;
+    setBusy("Menyimpan…");
+    try {
+      let pid = projectId;
+      if (!pid) {
+        const pr = await createProject({ title, summary, theme, avatar, settings });
+        pid = pr?.id || null;
+        if (pid) {
+          setProjectId(pid);
+          const url = new URL(window.location.href);
+          url.searchParams.set("project", pid);
+          window.history.replaceState({}, "", url.toString());
+        }
+      }
+      if (!pid) throw new Error("Gagal membuat proyek");
+      const sb = supabaseBrowser();
+      await sb.from("projects").update({ title, summary, theme, avatar, settings, slide_count: slides.length }).eq("id", pid);
+      await saveDeck(pid, slides, title);
+      await saveSources(pid, sources);
+      toast.push("Proyek tersimpan di Supabase.", "ok");
+    } catch (e: any) {
+      toast.push(e?.message || "Gagal menyimpan", "err");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  /* ------------------------------ putar ------------------------------ */
+
+  function startPlay() {
+    if (!slides.length || !playerCanvas.current) return;
+    if (playing) {
+      playHandle.current?.stop();
+      setPlaying(false);
+      setTalking(false);
+      return;
+    }
+    setPlaying(true);
+    const aspect = aspectSize(settings.aspect);
+    const cv = playerCanvas.current;
+    cv.width = 1280;
+    cv.height = Math.round((1280 * aspect.h) / aspect.w);
+    playHandle.current = autoplay(
+      cv,
+      { slides, theme, avatar, settings, projectTitle: title, loop: false },
+      {
+        onSlide: (i) => setActive(i),
+        onTalking: (t) => setTalking(t),
+        onEnd: () => {
+          setPlaying(false);
+          setTalking(false);
+        },
+      }
+    );
+  }
+
+  useEffect(() => {
+    return () => {
+      playHandle.current?.stop();
+      recordHandle.current?.stop();
+      if (typeof window !== "undefined" && "speechSynthesis" in window) window.speechSynthesis.cancel();
+    };
+  }, []);
+
+  /* ------------------------------ ekspor ------------------------------ */
+
+  async function doExport(kind: "video" | "pdf" | "pptx" | "png" | "script" | "share") {
+    if (!slides.length) {
+      toast.push("Belum ada slide untuk diekspor.", "err");
+      return;
+    }
+    if (kind === "script") {
+      exportScript(fullScript(slides, settings.language), title);
+      toast.push("Script narasi diunduh.", "ok");
+      return;
+    }
+    if (kind === "pdf") {
+      setBusy("Menghasilkan PDF…");
+      try {
+        await exportPdf(slides, theme, avatar, settings, title);
+        toast.push("PDF siap.", "ok");
+      } catch (e: any) {
+        toast.push("Gagal membuat PDF: " + (e?.message || e), "err");
+      } finally {
+        setBusy(null);
+      }
+      return;
+    }
+    if (kind === "pptx") {
+      setBusy("Menghasilkan PowerPoint…");
+      try {
+        await exportPptx(slides, theme, avatar, settings, title);
+        toast.push("PowerPoint siap.", "ok");
+      } catch (e: any) {
+        toast.push("Gagal membuat PPTX: " + (e?.message || e), "err");
+      } finally {
+        setBusy(null);
+      }
+      return;
+    }
+    if (kind === "png") {
+      setBusy("Merender gambar tiap slide…");
+      try {
+        await exportImages(slides, theme, avatar, settings, title);
+        toast.push("Gambar slide diunduh.", "ok");
+      } finally {
+        setBusy(null);
+      }
+      return;
+    }
+    if (kind === "share") {
+      if (isDemo || !projectId) {
+        toast.push("Bagikan tautan perlu login & proyek tersimpan.", "err");
+        return;
+      }
+      const link = await createShareLink(projectId, null, "slides");
+      if (!link) {
+        toast.push("Gagal membuat tautan.", "err");
+        return;
+      }
+      const url = `${window.location.origin}/s/${link.token}`;
+      setShareUrl(url);
+      await navigator.clipboard?.writeText(url).catch(() => {});
+      toast.push("Tautan publik dibuat & disalin.", "ok");
+      return;
+    }
+
+    // video
+    setRecording(true);
+    setExportModal(true);
+    setProgress(0);
+    const render = !isDemo && projectId ? await createRenderRecord(projectId, null, "webm") : null;
+    recordHandle.current = recordPresentation({
+      slides,
+      theme,
+      avatar,
+      settings,
+      projectTitle: title,
+      fps: 30,
+      onProgress: (p) => setProgress(p),
+      onSlide: (i) => setActive(i),
+      onDone: async (blob, ext) => {
+        downloadBlob(blob, `${title.replace(/[^\w]+/g, "-").toLowerCase()}.${ext}`);
+        if (render && !isDemo && user) {
+          const up = await uploadRenderBlob(user.id, projectId!, blob, ext);
+          await finishRenderRecord(render.id, {
+            status: "done",
+            duration_sec: totalDuration(slides as any),
+            frames: slides.length,
+            output_path: up?.path,
+            output_url: up?.url,
+            meta: { mime: blob.type, size: blob.size },
+          });
+        }
+        setRecording(false);
+        toast.push("Video berhasil direkam & diunduh.", "ok");
+        logActivity("render_video", projectId || undefined, { slides: slides.length });
+      },
+      onError: (e) => {
+        setRecording(false);
+        toast.push(e.message, "err");
+      },
+    });
+  }
+
+  startPlayRef.current = startPlay;
+  saveNowRef.current = saveNow;
+
+  if (!ready) {
+    return (
+      <div className="grid min-h-screen place-items-center bg-ink-950">
+        <div className="flex items-center gap-3 text-sm text-slate-400">
+          <Spinner /> Memuat studio…
+        </div>
+      </div>
+    );
+  }
+
+  /* ------------------------------- UI ------------------------------- */
+
+  return (
+    <div className="flex min-h-screen flex-col bg-ink-950">
+      {/* TOPBAR */}
+      <header className="sticky top-0 z-40 border-b border-white/8 bg-ink-950/85 backdrop-blur-xl">
+        <div className="flex h-14 items-center gap-3 px-3 sm:px-5">
+          <Link href={isDemo ? "/" : "/dashboard"} className="btn-ghost !px-2.5 !py-2">
+            <ArrowLeft size={16} />
+          </Link>
+          <div className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-brand-500/15 ring-1 ring-brand-500/30">
+            <Clapperboard size={16} className="text-brand-300" />
+          </div>
+          <input
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            className="min-w-0 flex-1 rounded-lg border border-transparent bg-transparent px-2 py-1.5 text-sm font-semibold text-white outline-none transition hover:border-white/10 focus:border-brand-500/50 focus:bg-ink-900"
+          />
+          <span className="hidden shrink-0 items-center gap-1.5 text-[11px] text-slate-500 sm:flex">
+            <Layers size={13} /> {slides.length} slide
+          </span>
+          <span className="hidden shrink-0 items-center gap-1.5 text-[11px] text-slate-500 sm:flex">
+            <Clock size={13} /> {fmtDuration(total)}
+          </span>
+          {saving ? (
+            <span className="hidden shrink-0 items-center gap-1.5 text-[10px] text-slate-500 sm:flex">
+              <Loader2 size={11} className="animate-spin" /> menyimpan…
+            </span>
+          ) : autoSavedAt ? (
+            <span className="hidden shrink-0 items-center gap-1.5 text-[10px] text-brand-400/80 sm:flex">
+              <CheckCircle2 size={11} /> {autoSavedAt}
+            </span>
+          ) : null}
+          {isDemo && <span className="chip shrink-0 border-amber-400/30 bg-amber-400/10 text-amber-200">Demo</span>}
+          <button onClick={saveNow} className="btn-ghost shrink-0 !px-3 !py-2 text-xs" disabled={!!busy}>
+            <Save size={14} /> <span className="hidden sm:inline">Simpan</span>
+          </button>
+          <button onClick={() => setExportModal(true)} className="btn-primary shrink-0 !px-3 !py-2 text-xs">
+            <Download size={14} /> <span className="hidden sm:inline">Ekspor</span>
+          </button>
+        </div>
+        {busy && (
+          <div className="flex items-center gap-3 border-t border-white/8 bg-brand-500/5 px-5 py-2 text-xs text-brand-200">
+            <Spinner size={13} /> {busy}
+            {progress > 0 && progress < 100 && <Progress value={progress} className="ml-2 max-w-xs" />}
+          </div>
+        )}
+      </header>
+
+      <div className="flex flex-1 flex-col lg:flex-row">
+        {/* SIDEBAR */}
+        <aside className="w-full shrink-0 border-b border-white/8 lg:w-[330px] lg:border-b-0 lg:border-r">
+          <div className="p-3">
+            <Tabs
+              value={tab}
+              onChange={(k) => setTab(k as any)}
+              tabs={[
+                { key: "sumber", label: "Sumber", icon: <UploadCloud size={13} /> },
+                { key: "slide", label: "Slide", icon: <Presentation size={13} /> },
+                { key: "avatar", label: "Avatar", icon: <Users size={13} /> },
+                { key: "tampilan", label: "Tema", icon: <Palette size={13} /> },
+              ]}
+            />
+          </div>
+
+          <div className="max-h-none overflow-y-auto px-3 pb-6 lg:max-h-[calc(100vh-8rem)]">
+            {/* ---------------- SUMBER ---------------- */}
+            {tab === "sumber" && (
+              <div className="space-y-4">
+                <div
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    setDragOver(true);
+                  }}
+                  onDragLeave={() => setDragOver(false)}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    setDragOver(false);
+                    handleFiles(e.dataTransfer.files);
+                  }}
+                  onClick={() => fileInput.current?.click()}
+                  className={`cursor-pointer rounded-2xl border-2 border-dashed p-6 text-center transition ${
+                    dragOver ? "border-brand-400 bg-brand-500/10" : "border-white/12 bg-white/[0.02] hover:border-brand-500/40 hover:bg-white/[0.04]"
+                  }`}
+                >
+                  <UploadCloud size={26} className="mx-auto mb-2 text-brand-300" />
+                  <p className="text-sm font-semibold text-white">Letakkan file di sini</p>
+                  <p className="mt-1 text-[11px] text-slate-500">PDF · DOCX · TXT · MD · PNG/JPG (scan)</p>
+                  <input
+                    ref={fileInput}
+                    type="file"
+                    multiple
+                    accept=".pdf,.docx,.txt,.md,.csv,image/*"
+                    className="hidden"
+                    onChange={(e) => e.target.files && handleFiles(e.target.files)}
+                  />
+                </div>
+
+                <div>
+                  <label className="label">Dari URL artikel</label>
+                  <div className="flex gap-2">
+                    <input
+                      className="input"
+                      placeholder="https://..."
+                      value={urlInput}
+                      onChange={(e) => setUrlInput(e.target.value)}
+                      onKeyDown={(e) => e.key === "Enter" && addUrl()}
+                    />
+                    <button onClick={addUrl} className="btn-ghost shrink-0 !px-3">
+                      <Link2 size={16} />
+                    </button>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="label">Tempel teks / naskah</label>
+                  <textarea
+                    className="input min-h-[110px] resize-y"
+                    placeholder="Tempel isi dokumen atau poin-poin penting di sini…"
+                    value={pasted}
+                    onChange={(e) => setPasted(e.target.value)}
+                  />
+                  <button onClick={addPasted} className="btn-primary mt-2 w-full !py-2 text-xs">
+                    <Wand2 size={14} /> Buat Slide dari Teks
+                  </button>
+                </div>
+
+                {sources.length > 0 && (
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <p className="label !mb-0">Sumber ({sources.length})</p>
+                      <button
+                        onClick={() => {
+                          setSources([]);
+                          toast.push("Daftar sumber dikosongkan.", "info");
+                        }}
+                        className="text-[11px] text-slate-500 hover:text-rose-300"
+                      >
+                        Kosongkan
+                      </button>
+                    </div>
+                    {sources.map((s, i) => {
+                      const Icon = SOURCE_ICON[s.kind] || FileText;
+                      return (
+                        <div key={i} className="flex items-start gap-2.5 rounded-xl border border-white/8 bg-white/[0.02] p-2.5">
+                          <div className="mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-brand-500/10 text-brand-300">
+                            <Icon size={14} />
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-xs font-medium text-slate-200">{s.name}</p>
+                            <p className="text-[10px] text-slate-500">
+                              {s.kind.toUpperCase()}
+                              {s.page_count ? ` · ${s.page_count} hlm` : ""}
+                              {s.char_count ? ` · ${Math.round(s.char_count / 1000)}k karakter` : ""}
+                            </p>
+                          </div>
+                          <button
+                            onClick={() => setSources(sources.filter((_, j) => j !== i))}
+                            className="rounded p-1 text-slate-600 hover:text-rose-300"
+                          >
+                            <X size={13} />
+                          </button>
+                        </div>
+                      );
+                    })}
+                    <button onClick={regenerateAll} className="btn-ghost w-full !py-2 text-xs">
+                      <RefreshCw size={13} /> Susun Ulang Semua Slide
+                    </button>
+                  </div>
+                )}
+
+                {summary && (
+                  <div className="rounded-xl border border-brand-500/20 bg-brand-500/[0.06] p-3">
+                    <p className="mb-1 flex items-center gap-1.5 text-[11px] font-semibold text-brand-200">
+                      <Sparkles size={12} /> Ringkasan otomatis
+                    </p>
+                    <p className="text-[11px] leading-relaxed text-slate-400">{summary}</p>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* ---------------- SLIDE ---------------- */}
+            {tab === "slide" && (
+              <div className="space-y-2">
+                {slides.length === 0 && (
+                  <div className="rounded-xl border border-dashed border-white/12 p-6 text-center">
+                    <Presentation size={22} className="mx-auto mb-2 text-slate-600" />
+                    <p className="text-xs text-slate-500">Belum ada slide. Unggah sumber dulu.</p>
+                    <button onClick={() => setTab("sumber")} className="btn-ghost mt-3 !py-1.5 text-xs">
+                      <UploadCloud size={13} /> Tambah sumber
+                    </button>
+                  </div>
+                )}
+                {slides.map((s, i) => (
+                  <button
+                    key={s.id || i}
+                    onClick={() => setActive(i)}
+                    className={`group flex w-full items-center gap-2.5 rounded-xl border p-2 text-left transition ${
+                      active === i
+                        ? "border-brand-500/50 bg-brand-500/[0.08]"
+                        : "border-white/8 bg-white/[0.02] hover:border-white/15"
+                    }`}
+                  >
+                    <span className="grid h-6 w-6 shrink-0 place-items-center rounded-md bg-white/5 text-[10px] font-bold text-slate-400">
+                      {i + 1}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-[11px] font-medium text-slate-200">{s.title || "(tanpa judul)"}</p>
+                      <p className="text-[9px] uppercase tracking-wider text-slate-500">
+                        {LAYOUT_LABEL[s.layout]} · {Math.round(s.duration_sec)}s
+                      </p>
+                    </div>
+                    <div className="hidden gap-0.5 group-hover:flex">
+                      <span
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          moveSlide(i, -1);
+                        }}
+                        className="rounded p-1 text-slate-500 hover:bg-white/10 hover:text-white"
+                      >
+                        ↑
+                      </span>
+                      <span
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          moveSlide(i, 1);
+                        }}
+                        className="rounded p-1 text-slate-500 hover:bg-white/10 hover:text-white"
+                      >
+                        ↓
+                      </span>
+                      <span
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          removeSlide(i);
+                        }}
+                        className="rounded p-1 text-slate-500 hover:bg-rose-500/20 hover:text-rose-300"
+                      >
+                        <Trash2 size={11} />
+                      </span>
+                    </div>
+                  </button>
+                ))}
+                <button onClick={addSlide} className="btn-ghost w-full !py-2 text-xs">
+                  <Plus size={13} /> Tambah slide kosong
+                </button>
+                {slides.length > 0 && (
+                  <button onClick={regenerateNarration} className="btn-ghost w-full !py-2 text-xs">
+                    <Mic size={13} /> Buat Narasi Otomatis
+                  </button>
+                )}
+              </div>
+            )}
+
+            {/* ---------------- AVATAR ---------------- */}
+            {tab === "avatar" && (
+              <div className="space-y-4">
+                <div>
+                  <p className="label">Karakter ilustrasi</p>
+                  <div className="grid grid-cols-2 gap-2">
+                    {Object.values(AVATAR_PRESETS).map((p) => (
+                      <button
+                        key={p.key}
+                        onClick={() => setAvatar({ ...avatar, preset: p.key })}
+                        className={`rounded-xl border p-2 text-center transition ${
+                          avatar.preset === p.key
+                            ? "border-brand-500/60 bg-brand-500/10"
+                            : "border-white/8 bg-white/[0.02] hover:border-white/20"
+                        }`}
+                      >
+                        <AvatarStage size={72} preset={p.key} bust ring={false} accent={p.palette.accent} />
+                        <p className="mt-1 truncate text-[10px] font-semibold text-slate-200">
+                          {p.name.split(" — ")[0]}
+                        </p>
+                        <p className="truncate text-[8px] uppercase tracking-wider text-slate-500">
+                          {p.name.split(" — ")[1]}
+                        </p>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <p className="label">Ekspresi</p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {(Object.keys(AVATAR_EXPRESSIONS) as ExpressionKey[]).map((k) => (
+                      <button
+                        key={k}
+                        onClick={() => setAvatar({ ...avatar, expression: k })}
+                        className={`chip ${
+                          avatar.expression === k ? "border-brand-500/50 bg-brand-500/15 text-brand-200" : ""
+                        }`}
+                      >
+                        {AVATAR_EXPRESSIONS[k].label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <label className="label">Nama pembawa acara (di sampul)</label>
+                  <input
+                    className="input"
+                    placeholder={AVATAR_PRESETS[avatar.preset]?.name || ""}
+                    value={avatar.name || ""}
+                    onChange={(e) => setAvatar({ ...avatar, name: e.target.value })}
+                  />
+                </div>
+
+                <div className="rounded-xl border border-white/8 bg-white/[0.02] p-3">
+                  <p className="mb-2 text-[11px] font-semibold text-slate-300">Pratinjau langsung</p>
+                  <div className="flex justify-center">
+                    <AvatarStage
+                      size={168}
+                      preset={avatar.preset}
+                      expression={avatar.expression}
+                      talking={talking || playing}
+                      accent={theme.accent}
+                    />
+                  </div>
+                  <div className="mt-2 flex items-center justify-between rounded-lg bg-ink-950/60 px-3 py-2">
+                    <span className="text-[10px] text-slate-500">Gaya</span>
+                    <span className="text-[10px] font-semibold text-brand-300">Ilustrasi bergerak (gratis)</span>
+                  </div>
+                </div>
+
+                <div className="space-y-2 rounded-xl border border-white/8 bg-white/[0.02] p-3">
+                  <label className="flex items-center justify-between text-xs text-slate-300">
+                    <span className="flex items-center gap-2"><Mic size={13} /> Narasi suara</span>
+                    <input
+                      type="checkbox"
+                      checked={settings.narrator}
+                      onChange={(e) => setSettings({ ...settings, narrator: e.target.checked })}
+                      className="h-4 w-4 accent-brand-500"
+                    />
+                  </label>
+                  <label className="flex items-center justify-between text-xs text-slate-300">
+                    <span className="flex items-center gap-2"><Captions size={13} /> Caption di video</span>
+                    <input
+                      type="checkbox"
+                      checked={settings.captions}
+                      onChange={(e) => setSettings({ ...settings, captions: e.target.checked })}
+                      className="h-4 w-4 accent-brand-500"
+                    />
+                  </label>
+                  <label className="flex items-center justify-between text-xs text-slate-300">
+                    <span className="flex items-center gap-2"><Globe2 size={13} /> Bahasa narasi</span>
+                    <select
+                      value={settings.language}
+                      onChange={(e) => setSettings({ ...settings, language: e.target.value as any })}
+                      className="rounded-lg border border-white/10 bg-ink-950 px-2 py-1 text-xs text-slate-200"
+                    >
+                      <option value="id">Indonesia</option>
+                      <option value="en">English</option>
+                    </select>
+                  </label>
+                </div>
+              </div>
+            )}
+
+            {/* ---------------- TEMA ---------------- */}
+            {tab === "tampilan" && (
+              <div className="space-y-4">
+                <div>
+                  <p className="label">Preset tema</p>
+                  <div className="grid grid-cols-2 gap-2">
+                    {Object.entries(THEME_PRESETS).map(([k, t]) => (
+                      <button
+                        key={k}
+                        onClick={() => setTheme({ ...theme, preset: k, accent: t.accent, background: t.background })}
+                        className={`overflow-hidden rounded-xl border p-0 text-left transition ${
+                          theme.preset === k ? "border-brand-500/60" : "border-white/8 hover:border-white/20"
+                        }`}
+                      >
+                        <div className="h-10 w-full" style={{ background: `linear-gradient(135deg, ${t.background}, ${t.soft})` }}>
+                          <div className="ml-2 mt-2 h-2 w-8 rounded-full" style={{ background: t.accent }} />
+                        </div>
+                        <p className="px-2 py-1.5 text-[10px] font-semibold text-slate-300">{t.name}</p>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div>
+                  <label className="label">Warna aksen</label>
+                  <div className="flex flex-wrap gap-2">
+                    {["#12cf90", "#63b3ff", "#a78bfa", "#ffb347", "#f472b6", "#34d399", "#facc15", "#f87171"].map((c) => (
+                      <button
+                        key={c}
+                        onClick={() => setTheme({ ...theme, accent: c })}
+                        className={`h-7 w-7 rounded-full ring-2 transition ${theme.accent === c ? "ring-white" : "ring-transparent"}`}
+                        style={{ background: c }}
+                      />
+                    ))}
+                    <input
+                      type="color"
+                      value={theme.accent}
+                      onChange={(e) => setTheme({ ...theme, accent: e.target.value })}
+                      className="h-7 w-9 cursor-pointer rounded border border-white/10 bg-transparent"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="label">Rasio</label>
+                  <div className="flex gap-1.5">
+                    {["16:9", "9:16", "1:1"].map((a) => (
+                      <button
+                        key={a}
+                        onClick={() => setSettings({ ...settings, aspect: a as any })}
+                        className={`chip flex-1 justify-center ${
+                          settings.aspect === a ? "border-brand-500/50 bg-brand-500/15 text-brand-200" : ""
+                        }`}
+                      >
+                        {a}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <button onClick={() => setTab("slide")} className="btn-ghost w-full !py-2 text-xs">
+                  <Presentation size={13} /> Kembali ke daftar slide
+                </button>
+              </div>
+            )}
+          </div>
+        </aside>
+
+        {/* MAIN */}
+        <main className="flex min-w-0 flex-1 flex-col">
+          {/* stage */}
+          <div className="relative flex flex-1 items-center justify-center bg-ink-950 p-4 sm:p-6">
+            <div className="pointer-events-none absolute inset-0 grid-bg opacity-40" />
+            <div className="relative w-full max-w-4xl">
+              {slides.length === 0 ? (
+                <div className="card flex flex-col items-center justify-center p-14 text-center">
+                  <div className="mb-4 grid h-16 w-16 place-items-center rounded-2xl bg-brand-500/10 text-brand-300">
+                    <Wand2 size={28} />
+                  </div>
+                  <h2 className="text-lg font-bold text-white">Mulai dari dokumen Anda</h2>
+                  <p className="mt-1.5 max-w-md text-sm text-slate-400">
+                    Unggah PDF, DOCX, gambar, atau tautan. Videostudio akan menyusun slide, narasi, dan menampilkan
+                    avatar ilustrasi untuk membawakan presentasi.
+                  </p>
+                  <div className="mt-6 flex gap-2">
+                    <button onClick={() => fileInput.current?.click()} className="btn-primary">
+                      <UploadCloud size={16} /> Unggah file
+                    </button>
+                    <button onClick={() => setTab("sumber")} className="btn-ghost">
+                      <Link2 size={16} /> Dari URL
+                    </button>
+                  </div>
+                </div>
+              ) : playing ? (
+                <div className="overflow-hidden rounded-2xl border border-white/10 bg-black shadow-2xl">
+                  <canvas ref={playerCanvas} className="block w-full" />
+                  <div className="flex items-center justify-between gap-3 border-t border-white/8 bg-ink-900/90 px-4 py-2.5">
+                    <button onClick={startPlay} className="btn-ghost !py-1.5 text-xs">
+                      <Square size={13} /> Berhenti
+                    </button>
+                    <p className="text-[11px] text-slate-400">
+                      Memutar slide {active + 1}/{slides.length} · narasi {settings.narrator ? "aktif" : "nonaktif"}
+                    </p>
+                  </div>
+                </div>
+              ) : activeSlide ? (
+                <div className="overflow-hidden rounded-2xl border border-white/10 bg-black shadow-2xl">
+                  <SlideCanvas
+                    slide={activeSlide}
+                    theme={theme}
+                    avatar={avatar}
+                    index={active}
+                    total={slides.length}
+                    projectTitle={title}
+                    progress={0.75}
+                    time={Date.now() / 1000}
+                    talking={talking}
+                    captions={settings.captions}
+                    narration={activeSlide.notes || activeSlide.subtitle || undefined}
+                    width={Math.min(880, 1280)}
+                    className="block w-full"
+                  />
+                </div>
+              ) : null}
+
+              {/* toolbar stage */}
+              {slides.length > 0 && (
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      onClick={() => setActive(Math.max(0, active - 1))}
+                      className="btn-ghost !px-2.5 !py-1.5"
+                      disabled={active === 0}
+                    >
+                      <ArrowLeft size={14} />
+                    </button>
+                    <span className="rounded-lg bg-white/5 px-3 py-1.5 text-xs font-semibold text-slate-300">
+                      {active + 1} / {slides.length}
+                    </span>
+                    <button
+                      onClick={() => setActive(Math.min(slides.length - 1, active + 1))}
+                      className="btn-ghost !px-2.5 !py-1.5"
+                      disabled={active === slides.length - 1}
+                    >
+                      <ArrowRight size={14} />
+                    </button>
+                    <button onClick={() => setPreviewSlide(activeSlide)} className="btn-ghost !px-2.5 !py-1.5 text-xs">
+                      <MonitorPlay size={14} /> Layar penuh
+                    </button>
+                    <button onClick={() => duplicateSlide(active)} className="btn-ghost !px-2.5 !py-1.5" title="Duplikat slide">
+                      <Copy size={14} />
+                    </button>
+                    <button onClick={() => setShortcutsOpen(true)} className="btn-ghost !px-2.5 !py-1.5" title="Pintasan keyboard">
+                      <Keyboard size={14} />
+                    </button>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button onClick={startPlay} className="btn-primary !py-1.5 text-xs">
+                      {playing ? <Square size={14} /> : <Play size={14} />} {playing ? "Berhenti" : "Putar otomatis"}
+                    </button>
+                    <button onClick={() => doExport("video")} className="btn-ghost !py-1.5 text-xs">
+                      <Film size={14} /> Rekam video
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* editor bawah */}
+          {activeSlide && (
+            <div className="border-t border-white/8 bg-ink-900/50 p-4">
+              <div className="grid gap-3 lg:grid-cols-[1.4fr_1fr]">
+                <div className="space-y-2.5">
+                  <div className="flex items-center gap-2">
+                    <select
+                      value={activeSlide.layout}
+                      onChange={(e) => patchSlide(active, { layout: e.target.value as SlideKind })}
+                      className="rounded-lg border border-white/10 bg-ink-950 px-2 py-1.5 text-[11px] text-slate-300"
+                    >
+                      {(Object.keys(LAYOUT_LABEL) as SlideKind[]).map((k) => (
+                        <option key={k} value={k}>
+                          {LAYOUT_LABEL[k]}
+                        </option>
+                      ))}
+                    </select>
+                    <div className="flex items-center gap-1 rounded-lg border border-white/10 bg-ink-950 px-2 py-1">
+                      <Clock size={12} className="text-slate-500" />
+                      <input
+                        type="number"
+                        min={4}
+                        max={120}
+                        value={Math.round(activeSlide.duration_sec)}
+                        onChange={(e) => patchSlide(active, { duration_sec: Math.max(4, Number(e.target.value) || 4) })}
+                        className="w-12 bg-transparent text-[11px] text-slate-200 outline-none"
+                      />
+                      <span className="text-[10px] text-slate-500">detik</span>
+                    </div>
+                    <button
+                      onClick={() => patchSlide(active, { duration_sec: Math.max(6, Math.round(speechDuration(slideNarration(activeSlide, active, slides.length, settings.language)))) })}
+                      className="chip hover:border-brand-500/40 hover:text-brand-200"
+                      title="Sesuaikan durasi dengan panjang narasi"
+                    >
+                      <Sparkles size={11} /> Sesuaikan narasi
+                    </button>
+                    <button onClick={() => slideImageInput.current?.click()} className="chip hover:border-brand-500/40 hover:text-brand-200">
+                      <ImagePlus size={11} /> Gambar
+                    </button>
+                    <input
+                      ref={slideImageInput}
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={(e) => e.target.files?.[0] && attachImageToSlide(e.target.files[0])}
+                    />
+                    {activeSlide.image_url && (
+                      <button onClick={() => patchSlide(active, { image_url: null })} className="chip hover:border-rose-400/40 hover:text-rose-200">
+                        <X size={11} /> Hapus gambar
+                      </button>
+                    )}
+                  </div>
+                  <input
+                    className="input !py-2 text-sm font-semibold"
+                    value={activeSlide.title}
+                    onChange={(e) => patchSlide(active, { title: e.target.value })}
+                    placeholder="Judul slide"
+                  />
+                  <textarea
+                    className="input min-h-[76px] resize-y !py-2 text-xs"
+                    value={activeSlide.bullets?.map((b) => (b.metric ? `${b.metric} | ${b.text}` : b.text)).join("\n") || ""}
+                    onChange={(e) =>
+                      patchSlide(active, {
+                        bullets: e.target.value
+                          .split("\n")
+                          .filter((l) => l.trim())
+                          .map((line) => {
+                            const [a, ...rest] = line.split("|");
+                            if (rest.length && /^[\dRp.,%+\-x ]+$/i.test(a.trim())) {
+                              return { metric: a.trim(), text: rest.join("|").trim() };
+                            }
+                            return { text: line.trim() };
+                          }),
+                      })
+                    }
+                    placeholder="Satu poin per baris. Untuk kartu statistik gunakan format: 24% | Pertumbuhan pendapatan"
+                  />
+                  <textarea
+                    className="input min-h-[56px] resize-y !py-2 text-xs"
+                    value={activeSlide.notes || ""}
+                    onChange={(e) => patchSlide(active, { notes: e.target.value })}
+                    placeholder="Narasi yang diucapkan avatar…"
+                  />
+                </div>
+                <div className="space-y-2.5">
+                  <div className="rounded-xl border border-white/8 bg-ink-950/60 p-3">
+                    <p className="mb-1.5 flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                      <Mic size={11} /> Narasi otomatis
+                    </p>
+                    <p className="max-h-20 overflow-y-auto text-[11px] leading-relaxed text-slate-400">
+                      {slideNarration(activeSlide, active, slides.length, settings.language) || "—"}
+                    </p>
+                    <button
+                      onClick={() => patchSlide(active, { notes: slideNarration(activeSlide, active, slides.length, settings.language) })}
+                      className="mt-2 text-[10px] font-semibold text-brand-300 hover:text-brand-200"
+                    >
+                      Gunakan narasi ini →
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button onClick={() => setExportModal(true)} className="btn-ghost !py-2 text-[11px]">
+                      <Download size={13} /> Ekspor
+                    </button>
+                    <button onClick={() => doExport("share")} className="btn-ghost !py-2 text-[11px]">
+                      <Link2 size={13} /> Bagikan
+                    </button>
+                  </div>
+                  {shareUrl && (
+                    <div className="rounded-lg border border-brand-500/25 bg-brand-500/10 p-2">
+                      <p className="text-[10px] text-brand-200">Tautan publik:</p>
+                      <a href={shareUrl} target="_blank" className="break-all text-[10px] text-brand-300 underline">
+                        {shareUrl}
+                      </a>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+        </main>
+      </div>
+
+      {/* MODAL: layar penuh */}
+      <Modal open={!!previewSlide} onClose={() => setPreviewSlide(null)} title={previewSlide?.title} wide>
+        {previewSlide && (
+          <SlideCanvas
+            slide={previewSlide}
+            theme={theme}
+            avatar={avatar}
+            index={active}
+            total={slides.length}
+            projectTitle={title}
+            progress={0.8}
+            time={Date.now() / 1000}
+            talking
+            captions={settings.captions}
+            narration={previewSlide.notes || undefined}
+            width={1100}
+            className="w-full rounded-xl border border-white/10"
+          />
+        )}
+      </Modal>
+
+      {/* MODAL: pintasan */}
+      <Modal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} title="Pintasan keyboard">
+        <div className="space-y-2 text-sm">
+          {[
+            ["← / →", "Slide sebelumnya / berikutnya"],
+            ["Spasi", "Putar / berhenti presentasi"],
+            ["Ctrl / ⌘ + S", "Simpan proyek"],
+            ["Shift + /", "Buka daftar pintasan ini"],
+          ].map(([k, v]) => (
+            <div key={k} className="flex items-center justify-between rounded-lg border border-white/8 bg-white/[0.02] px-3 py-2">
+              <kbd className="rounded-md border border-white/15 bg-ink-950 px-2 py-0.5 text-[11px] font-semibold text-slate-300">{k}</kbd>
+              <span className="text-xs text-slate-400">{v}</span>
+            </div>
+          ))}
+        </div>
+        <p className="mt-4 text-[11px] leading-relaxed text-slate-500">
+          Proyek disimpan otomatis 1,4 detik setelah perubahan terakhir. Di mode demo, data disimpan di perangkat
+          Anda (localStorage).
+        </p>
+      </Modal>
+
+      {/* MODAL: ekspor */}
+      <Modal open={exportModal} onClose={() => !recording && setExportModal(false)} title="Ekspor & bagikan" wide>
+        <div className="grid gap-3 sm:grid-cols-2">
+          {[
+            { k: "video", icon: Film, t: "Rekam video", d: "Merekam presentasi + avatar jadi file video (.webm) di browser." },
+            { k: "pdf", icon: FileText, t: "PDF slide", d: "Semua slide resolusi cetak dalam satu file PDF." },
+            { k: "pptx", icon: Presentation, t: "PowerPoint (.pptx)", d: "Slide gambar + catatan pembicara, siap diedit di Office." },
+            { k: "png", icon: ImageIcon, t: "Gambar PNG", d: "Unduh tiap slide sebagai gambar 1920px." },
+            { k: "script", icon: Type, t: "Script narasi", d: "Naskah voice-over lengkap dalam .txt." },
+            { k: "share", icon: Link2, t: "Tautan publik", d: "Bagikan deck untuk diputar langsung di browser." },
+          ].map((x) => (
+            <button
+              key={x.k}
+              onClick={() => doExport(x.k as any)}
+              disabled={!!busy || recording}
+              className="group flex items-start gap-3 rounded-xl border border-white/10 bg-white/[0.02] p-3.5 text-left transition hover:border-brand-500/40 hover:bg-brand-500/[0.06]"
+            >
+              <div className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-white/5 text-brand-300 group-hover:bg-brand-500/15">
+                <x.icon size={17} />
+              </div>
+              <div className="min-w-0">
+                <p className="text-sm font-semibold text-white">{x.t}</p>
+                <p className="mt-0.5 text-[11px] leading-relaxed text-slate-400">{x.d}</p>
+              </div>
+            </button>
+          ))}
+        </div>
+
+        {recording && (
+          <div className="mt-4 rounded-xl border border-brand-500/25 bg-brand-500/[0.07] p-4">
+            <div className="mb-2 flex items-center gap-2 text-xs font-semibold text-brand-200">
+              <Loader2 size={14} className="animate-spin" /> Merekam… jangan tutup tab ini
+            </div>
+            <Progress value={progress * 100} />
+            <p className="mt-2 text-[11px] text-slate-400">
+              {Math.round(progress * 100)}% · slide {active + 1}/{slides.length}
+            </p>
+          </div>
+        )}
+
+        {shareUrl && (
+          <div className="mt-4 rounded-xl border border-white/10 bg-ink-950 p-3">
+            <p className="mb-1 text-[11px] text-slate-400">Tautan presentasi publik</p>
+            <div className="flex gap-2">
+              <input readOnly value={shareUrl} className="input !py-1.5 text-xs" />
+              <button
+                onClick={() => {
+                  navigator.clipboard?.writeText(shareUrl);
+                  toast.push("Disalin.", "ok");
+                }}
+                className="btn-ghost shrink-0 !px-3"
+              >
+                Salin
+              </button>
+            </div>
+          </div>
+        )}
+      </Modal>
+    </div>
+  );
+}
+
+export default function StudioPage() {
+  return (
+    <Suspense fallback={<div className="grid min-h-screen place-items-center bg-ink-950 text-slate-500">Memuat…</div>}>
+      <StudioInner />
+    </Suspense>
+  );
+}
