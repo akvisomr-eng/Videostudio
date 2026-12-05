@@ -605,16 +605,24 @@ function StudioInner() {
   /* ------------------------------ putar ------------------------------ */
 
   function startPlay() {
-    if (!slides.length || !playerCanvas.current) return;
+    if (!slides.length) return;
     if (playing) {
       playHandle.current?.stop();
+      playHandle.current = null;
       setPlaying(false);
       setTalking(false);
+      if (typeof window !== "undefined" && "speechSynthesis" in window) window.speechSynthesis.cancel();
       return;
     }
     setPlaying(true);
-    const aspect = aspectSize(settings.aspect);
+  }
+
+  // mulai autoplay setelah canvas pemutar ter-mount
+  useEffect(() => {
+    if (!playing) return;
     const cv = playerCanvas.current;
+    if (!cv) return;
+    const aspect = aspectSize(settings.aspect);
     cv.width = 1280;
     cv.height = Math.round((1280 * aspect.h) / aspect.w);
     playHandle.current = autoplay(
@@ -629,7 +637,12 @@ function StudioInner() {
         },
       }
     );
-  }
+    return () => {
+      playHandle.current?.stop();
+      playHandle.current = null;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [playing]);
 
   useEffect(() => {
     return () => {
@@ -1078,6 +1091,9 @@ function StudioInner() {
                     <span className="text-[10px] text-slate-500">Gaya</span>
                     <span className="text-[10px] font-semibold text-brand-300">Ilustrasi bergerak (gratis)</span>
                   </div>
+                  <p className="mt-2 text-center text-[10px] leading-relaxed text-slate-500">
+                    {AVATAR_PRESETS[avatar.preset]?.tagline}
+                  </p>
                 </div>
 
                 <div className="space-y-2 rounded-xl border border-white/8 bg-white/[0.02] p-3">
@@ -1269,7 +1285,8 @@ function StudioInner() {
                   </div>
                   <div className="flex items-center gap-1.5">
                     <button onClick={startPlay} className="btn-primary !py-1.5 text-xs">
-                      {playing ? <Square size={14} /> : <Play size={14} />} {playing ? "Berhenti" : "Putar otomatis"}
+                      {playing ? <Square size={14} /> : settings.narrator && typeof window !== "undefined" && "speechSynthesis" in window ? <Mic size={14} /> : <Play size={14} />}
+                      {playing ? "Berhenti" : "Putar otomatis"}
                     </button>
                     <button onClick={() => doExport("video")} className="btn-ghost !py-1.5 text-xs">
                       <Film size={14} /> Rekam video

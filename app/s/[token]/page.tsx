@@ -48,17 +48,24 @@ export default function SharePage() {
   }, [token]);
 
   const startPlay = useCallback(() => {
-    if (!slides.length || !canvasRef.current || !project) return;
+    if (!slides.length) return;
     if (playing) {
       handle.current?.stop();
+      handle.current = null;
       setPlaying(false);
+      setTalking(false);
       return;
     }
-    const a = aspectSize(project.settings?.aspect || "16:9");
+    setPlaying(true);
+  }, [slides.length, playing]);
+
+  useEffect(() => {
+    if (!playing || !project) return;
     const cv = canvasRef.current;
+    if (!cv) return;
+    const a = aspectSize(project.settings?.aspect || "16:9");
     cv.width = 1280;
     cv.height = Math.round((1280 * a.h) / a.w);
-    setPlaying(true);
     handle.current = autoplay(
       cv,
       {
@@ -72,10 +79,17 @@ export default function SharePage() {
       {
         onSlide: setActive,
         onTalking: setTalking,
-        onEnd: () => setPlaying(false),
+        onEnd: () => {
+          setPlaying(false);
+          setTalking(false);
+        },
       }
     );
-  }, [slides, project, playing]);
+    return () => {
+      handle.current?.stop();
+      handle.current = null;
+    };
+  }, [playing, project, slides]);
 
   useEffect(() => () => handle.current?.stop(), []);
 
