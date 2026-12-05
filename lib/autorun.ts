@@ -3,7 +3,7 @@
 import { SlideRenderer, VH, VW } from "./renderer";
 import { animateState } from "./avatar";
 import { slideNarration, speechDuration } from "./narasi";
-import { Narrator, genderFromPreset, loadVoices, normalizeForSpeech, splitForSpeech } from "./speech";
+import { Narrator, genderFromPreset, guessVoiceGender, loadVoices, normalizeForSpeech, splitForSpeech } from "./speech";
 import { aspectSize, type AvatarConfig, type DeckSettings, type Slide, type Theme } from "./types";
 
 export type AutoplayCallbacks = {
@@ -12,6 +12,8 @@ export type AutoplayCallbacks = {
   onProgress?: (p: number) => void;
   onEnd?: () => void;
   onTalking?: (t: boolean) => void;
+  /** info suara yang benar-benar dipakai (untuk peringatan di UI) */
+  onVoice?: (info: { name: string; lang: string; gender: string; matchesGender: boolean; matchesLang: boolean }) => void;
 };
 
 export type AutoplayHandle = {
@@ -27,6 +29,10 @@ type AutoplayOpts = {
   settings: DeckSettings;
   projectTitle?: string;
   loop?: boolean;
+  /** paksa suara tertentu (dipilih pengguna) */
+  voiceURI?: string;
+  voiceGender?: "male" | "female" | "auto";
+  voiceRate?: number;
 };
 
 /**
@@ -37,12 +43,13 @@ export function autoplay(canvas: HTMLCanvasElement, opts: AutoplayOpts, cbs: Aut
   const renderer = new SlideRenderer();
   const lang = opts.settings?.language || "id";
   const useVoice = (opts.settings?.narrator ?? true) && Narrator.isSupported();
-  const gender = (opts.settings as any)?.voiceGender || genderFromPreset(opts.avatar?.preset);
+  const gender = opts.voiceGender || (opts.settings as any)?.voiceGender || genderFromPreset(opts.avatar?.preset);
+  const voiceURI = opts.voiceURI ?? (opts.settings as any)?.voiceURI;
   const narrator = new Narrator({
     lang,
     gender,
-    voiceURI: (opts.settings as any)?.voiceURI,
-    rate: (opts.settings as any)?.voiceRate ?? 1,
+    voiceURI,
+    rate: opts.voiceRate ?? (opts.settings as any)?.voiceRate ?? 1,
   });
 
   let raf = 0;
@@ -62,6 +69,20 @@ export function autoplay(canvas: HTMLCanvasElement, opts: AutoplayOpts, cbs: Aut
   const { w, h } = aspectSize(opts.settings?.aspect || "16:9");
   const drawW = canvas.width;
   const drawH = Math.round((drawW * h) / w);
+
+  // laporkan suara yang benar-benar dipakai agar UI bisa memperingatkan
+  narrator.init().then(() => {
+    const v = narrator.getVoice();
+    if (!v) return;
+    const vg = guessVoiceGender(v);
+    cbs.onVoice?.({
+      name: v.name,
+      lang: v.lang,
+      gender: vg,
+      matchesGender: gender === "auto" || vg === "unknown" || vg === gender,
+      matchesLang: narrator.voiceMatchesLanguage(),
+    });
+  });
 
   const narrations = opts.slides.map((s, i) => slideNarration(s, i, opts.slides.length, lang));
 

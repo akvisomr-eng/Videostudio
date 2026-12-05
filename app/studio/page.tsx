@@ -75,6 +75,8 @@ import {
   normalizeForSpeech,
   voicesForLang,
   voiceSupportInfo,
+  hasGenderVoice,
+  guessVoiceGender,
   type VoicePickOptions,
 } from "@/lib/speech";
 import { autoplay } from "@/lib/autorun";
@@ -697,10 +699,29 @@ function StudioInner() {
     cv.height = Math.round((1280 * aspect.h) / aspect.w);
     playHandle.current = autoplay(
       cv,
-      { slides, theme, avatar, settings, projectTitle: title, loop: false },
+      {
+        slides,
+        theme,
+        avatar,
+        settings,
+        projectTitle: title,
+        loop: false,
+        // suara mengikuti pilihan pengguna, bukan hanya preset avatar
+        voiceURI: settings.voiceURI || undefined,
+        voiceGender: effectiveGender(),
+        voiceRate: settings.voiceRate ?? 1,
+      },
       {
         onSlide: (i) => setActive(i),
         onTalking: (t) => setTalking(t),
+        onVoice: (info) => {
+          if (!info.matchesGender) {
+            toast.push(
+              `Suara "${info.name}" bukan karakter ${effectiveGender() === "male" ? "pria" : "wanita"}. Nada disesuaikan — pilih suara lain di panel Suara agar lebih pas.`,
+              "info"
+            );
+          }
+        },
         onEnd: () => {
           setPlaying(false);
           setTalking(false);
@@ -898,6 +919,26 @@ function StudioInner() {
     return voiceSupportInfo(voices, settings.language).message;
   }
 
+  function genderWarning(): string | null {
+    const want = effectiveGender();
+    if (want === "auto" || !voices.length) return null;
+    if (hasGenderVoice(voices, settings.language, want)) return null;
+    const opposite = voices.some(
+      (v) => v.lang?.toLowerCase().startsWith(settings.language) && guessVoiceGender(v) !== want
+    );
+    if (!opposite) return null;
+    return want === "male"
+      ? "Perangkat ini belum punya suara pria untuk bahasa tersebut. Suara yang ada akan dinaikkan/turunkan nadanya agar mendekati suara pria — untuk hasil terbaik, pilih suara pria pada daftar di bawah atau pasang paket suara pria."
+      : "Perangkat ini belum punya suara wanita untuk bahasa tersebut. Nada akan disesuaikan agar mendekati suara wanita.";
+  }
+
+  /** Pilih suara pria/wanita terbaik yang tersedia di perangkat. */
+  function bestVoiceFor(gender: "male" | "female") {
+    const list = voicesForLang(voices, settings.language);
+    const pick = list.find((v) => (v.gender || guessVoiceGender(v.voice)) === gender);
+    return pick?.voice.voiceURI || null;
+  }
+
   function testVoice() {
     if (!("speechSynthesis" in window)) {
       toast.push("Peramban ini tidak mendukung suara narasi.", "err");
@@ -913,6 +954,21 @@ function StudioInner() {
       rate: settings.voiceRate ?? 1,
     });
     testNarrator.current = n;
+    // tampilkan suara yang benar-benar dipakai + peringatan bila karakternya beda
+    n.init().then(() => {
+      const v = n.getVoice();
+      if (!v) {
+        toast.push("Tidak ada suara di perangkat ini.", "err");
+        return;
+      }
+      const vg = guessVoiceGender(v);
+      const want = effectiveGender();
+      const mismatch = want !== "auto" && vg !== "unknown" && vg !== want;
+      toast.push(
+        `Suara: ${v.name} (${v.lang})${mismatch ? " — nada disesuaikan" : ""}`,
+        mismatch ? "info" : "ok"
+      );
+    });
     n.speak(
       settings.language === "id"
         ? "Halo, saya akan membawakan presentasi Anda hari ini. Pertumbuhan mencapai dua puluh empat persen."
@@ -1357,7 +1413,17 @@ function StudioInner() {
                         ] as const).map(([k, label]) => (
                           <button
                             key={k}
-                            onClick={() => setSettings({ ...settings, voiceGender: k })}
+                            onClick={() =>
+                              setSettings({
+                                ...settings,
+                                voiceGender: k,
+                                // pilih langsung suara perangkat yang cocok agar tidak salah karakter
+                                voiceURI:
+                                  k === "auto"
+                                    ? null
+                                    : bestVoiceFor(k as "male" | "female") || null,
+                              })
+                            }
                             className={`chip flex-1 justify-center ${
                               (settings.voiceGender || "auto") === k
                                 ? "border-brand-500/50 bg-brand-500/15 text-brand-200"
@@ -1369,6 +1435,12 @@ function StudioInner() {
                         ))}
                       </div>
                     </div>
+
+                    {genderWarning() && (
+                      <p className="rounded-lg border border-amber-400/25 bg-amber-400/10 px-2 py-1.5 text-[10px] leading-relaxed text-amber-200/90">
+                        {genderWarning()}
+                      </p>
+                    )}
 
                     <div>
                       <p className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-500">Suara perangkat</p>

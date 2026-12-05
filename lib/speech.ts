@@ -377,68 +377,41 @@ export function prosodySegments(text: string, lang: Lang = "id"): ProsodySegment
 /* 2. Pemilihan suara: gender + bahasa                                 */
 /* ------------------------------------------------------------------ */
 
-const FEMALE_HINTS = [
-  "female",
-  "wanita",
-  "perempuan",
-  "putri",
-  "dewi",
-  "sari",
-  "ayu",
-  "indah",
-  "siti",
-  "gadis",
-  "zira",
-  "aria",
-  "jenny",
-  "samantha",
-  "victoria",
-  "karen",
-  "moira",
-  "tessa",
-  "fiona",
-  "emma",
-  "michelle",
-  "catherine",
-  "grace",
-  "olivia",
-  "sofia",
-  "ava",
-  "allison",
-  "susan",
-  "google bahasa indonesia",
+/* Nama suara yang beredar di Windows / macOS / Android / Chrome / Edge.
+   Daftar eksplisit per gender — jangan menebak dari substring umum, karena
+   kata "female" mengandung "male". */
+
+const FEMALE_NAMES = [
+  // Indonesia / Melayu
+  "damayanti", "gadis", "siti", "dewi", "ayu", "putri", "sari", "indah",
+  // Windows (SAPI)
+  "zira", "susan", "hazel", "eva", "linda", "heera", "kalpana", "ayumi", "haruka",
+  "huihui", "yaoyao", "xiaoxiao", "tracy", "hanhan", "jenny",
+  // macOS / iOS
+  "samantha", "victoria", "karen", "moira", "tessa", "fiona", "serena", "allison",
+  "ava", "kathy", "veena", "lekha", "nora", "amelie", "anna", "ellen", "ioana",
+  "laura", "melina", "milena", "paulina", "yelda", "zosia", "daria",
+  // Chrome
+  "google uk english female", "google us english female", "google australian english",
 ];
 
-const MALE_HINTS = [
-  "male",
-  "pria",
-  "laki",
-  "ardi",
-  "agus",
-  "bagus",
-  "dimas",
-  "arief",
-  "budi",
-  "joko",
-  "rizky",
-  "david",
-  "mark",
-  "george",
-  "daniel",
-  "alex",
-  "fred",
-  "tom",
-  "guy",
-  "ryan",
-  "james",
-  "eric",
-  "brian",
-  "christopher",
-  "arthur",
+const MALE_NAMES = [
+  // Indonesia / Melayu
+  "ardi", "agus", "bambang", "dimas", "arief", "budi", "joko", "rizky", "bagus",
+  "andika", "male", "pria", "laki",
+  // Windows (SAPI)
+  "david", "mark", "george", "james", "ryan", "guy", "eric", "brian", "christopher",
+  "arthur", "ravi", "hemant", "sean", "andrew", "victor", "alex", "fred", "bruce",
+  "junwei", "kangkang", "yunjian", "zhiyu", "liang", "danny",
+  // macOS / iOS
+  "daniel", "oliver", "tom", "aaron", "gordon", "lee", "rishi", "albert", "ralph",
+  "reed", "rocko", "eddy", "grandpa", "jacques", "thomas", "diego", "jorge",
+  // Chrome
+  "google uk english male", "google us english male", "google indonesian",
 ];
 
-const FEMALE_BLOCK = ["male", "pria", "laki"];
-const MALE_BLOCK = ["female", "wanita", "perempuan"];
+const normName = (v: string) =>
+  (v || "").toLowerCase().replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim();
 
 export type VoicePickOptions = {
   lang?: Lang;
@@ -447,12 +420,20 @@ export type VoicePickOptions = {
 };
 
 export function guessVoiceGender(voice: SpeechSynthesisVoice): "male" | "female" | "unknown" {
-  const name = `${voice.name} ${(voice as any).voiceURI || ""}`.toLowerCase();
-  const has = (list: string[]) => list.some((h) => name.includes(h));
-  if (has(MALE_BLOCK)) return "male";
-  if (has(FEMALE_BLOCK)) return "female";
-  if (has(FEMALE_HINTS)) return "female";
-  if (has(MALE_HINTS)) return "male";
+  const name = normName(`${voice?.name || ""} ${(voice as any)?.voiceURI || ""}`);
+  if (!name) return "unknown";
+
+  // 1. penanda eksplisit paling dapat dipercaya
+  if (/\bfemale\b|\bwoman\b|\bwanita\b|\bperempuan\b/.test(name)) return "female";
+  if (/\bmale\b|\bman\b|\bpria\b|\blaki\b/.test(name)) return "male";
+
+  // 2. nama diri — cocokkan per kata agar tidak salah substring
+  const words = name.split(" ");
+  const hasName = (list: string[]) =>
+    list.some((entry) => (entry.includes(" ") ? name.includes(entry) : words.includes(entry)));
+
+  if (hasName(FEMALE_NAMES)) return "female";
+  if (hasName(MALE_NAMES)) return "male";
   return "unknown";
 }
 
@@ -495,12 +476,15 @@ export function pickVoice(
   const gender = opts.gender || "auto";
   if (!voices?.length) return null;
 
+  // pilihan eksplisit pengguna dihormati apa adanya
   if (opts.voiceURI) {
     const exact = voices.find((v) => v.voiceURI === opts.voiceURI || v.name === opts.voiceURI);
     if (exact) return exact;
   }
 
   const pool = voiceChain(voices, lang);
+  const gendered = gender !== "auto";
+
   let best: { v: SpeechSynthesisVoice; score: number } | null = null;
   for (const v of pool) {
     const exact = langScore(v.lang, lang);
@@ -508,22 +492,38 @@ export function pickVoice(
     let score = exact > 0 ? exact : 6;
     if (exact > 0 && /^(ms)/i.test(v.lang)) score = 40;
 
-    if (gender !== "auto") {
+    if (gendered) {
       const g = guessVoiceGender(v);
-      if (g === gender) score += 40;
-      else if (g === "unknown") score += 8;
-      else score -= 25; // jelas beda gender -> hindari
+      // suara lawan jenis tidak boleh menang
+      if (g === gender) score += 55;
+      else if (g === "unknown") score += 6;
+      else score -= 120;
     }
+
     if (v.localService) score += 3;
     if (v.default) score += 2;
-    // suara yang biasanya paling natural di Chrome/Edge
     if (/natural|neural|premium|enhanced|google/i.test(v.name)) score += 6;
 
     if (!best || score > best.score) best = { v, score };
   }
 
-  if (best) return best.v;
-  return voices.find((v) => v.default) || voices[0] || null;
+  if (!best) return voices.find((v) => v.default) || voices[0] || null;
+
+  // pengaman: bila yang terpilih tetap lawan jenis, pakai suara netral
+  if (gendered) {
+    const g = guessVoiceGender(best.v);
+    if (g !== gender && g !== "unknown") {
+      const neutral = pool.find((v) => guessVoiceGender(v) === "unknown");
+      if (neutral) return neutral;
+    }
+  }
+  return best.v;
+}
+
+/** Apakah tersedia suara sesuai gender yang diminta (untuk pesan di UI). */
+export function hasGenderVoice(voices: SpeechSynthesisVoice[], lang: Lang, gender: Gender) {
+  if (gender === "auto") return true;
+  return voices.some((v) => langScore(v.lang, lang) > 0 && guessVoiceGender(v) === gender);
 }
 
 /** Daftar suara yang relevan untuk bahasa tertentu (untuk dropdown UI). */
@@ -576,10 +576,29 @@ export type NarratorCallbacks = {
 };
 
 const PITCH_DEFAULT: Record<"male" | "female" | "unknown", number> = {
-  male: 0.92,
-  female: 1.04,
+  male: 0.78,
+  female: 1.08,
   unknown: 1,
 };
+
+/**
+ * Kompensasi nada bila perangkat tidak punya suara sesuai gender.
+ * Contoh: diminta pria tetapi hanya ada suara wanita -> nada diturunkan
+ * cukup jauh supaya terdengar seperti suara pria, bukan wanita.
+ */
+export function pitchForGender(
+  want: Gender,
+  voiceGender: "male" | "female" | "unknown",
+  userPitch = 1
+) {
+  if (want === "auto") return PITCH_DEFAULT[voiceGender] * userPitch;
+  if (voiceGender === "unknown") return (want === "male" ? 0.8 : 1.06) * userPitch;
+  if (voiceGender === want) return PITCH_DEFAULT[want] * userPitch;
+
+  // suara lawan jenis: dorong nada melewati batas gender
+  const base = want === "male" ? 0.62 : 1.32;
+  return Math.max(0.5, Math.min(1.7, base * userPitch));
+}
 
 export class Narrator {
   private voices: SpeechSynthesisVoice[] = [];
@@ -667,9 +686,8 @@ export class Narrator {
         u.lang = this.opts.lang === "id" ? "id-ID" : "en-US";
       }
       const g = voice ? guessVoiceGender(voice) : "unknown";
-      const want = this.opts.gender === "auto" ? g : (this.opts.gender as "male" | "female");
-      const basePitch = PITCH_DEFAULT[want === "unknown" ? "unknown" : want] ?? 1;
-      u.pitch = Math.max(0.6, Math.min(1.6, basePitch * seg.pitch * (this.opts.pitch ?? 1)));
+      const pitchBase = pitchForGender(this.opts.gender, g, this.opts.pitch ?? 1);
+      u.pitch = Math.max(0.4, Math.min(1.8, pitchBase * seg.pitch));
       u.rate = Math.max(0.6, Math.min(1.6, baseRate * seg.rate));
       u.volume = seg.volume;
 
@@ -787,6 +805,20 @@ export function genderFromPreset(preset?: string | null): "male" | "female" | "a
   if (!preset) return "auto";
   const pixar = getPixarAvatar(preset);
   if (pixar) return pixar.gender;
+  // avatar kustom (dari foto) menyimpan gendernya sendiri
+  if (preset.startsWith("custom:")) {
+    if (typeof window !== "undefined") {
+      try {
+        const id = preset.slice(7);
+        const all = JSON.parse(localStorage.getItem("vs_custom_avatars") || "[]");
+        const found = all.find((a: any) => a.id === id);
+        if (found?.gender === "male" || found?.gender === "female") return found.gender;
+      } catch {
+        /* abaikan */
+      }
+    }
+    return "auto";
+  }
   const key = preset.includes(":") ? preset.split(":")[1] : preset;
   const map: Record<string, "male" | "female"> = {
     // ilustrasi canvas
@@ -798,4 +830,19 @@ export function genderFromPreset(preset?: string | null): "male" | "female" | "a
     studio: "male",
   };
   return map[key] || "auto";
+}
+
+/**
+ * Daftar suara untuk ditampilkan di UI, sudah ditandai gender dan
+ * ketersediaan suara sejenis. Dipakai panel Suara di Studio.
+ */
+export function voiceOptions(voices: SpeechSynthesisVoice[], lang: Lang, want: Gender) {
+  const list = voicesForLang(voices, lang);
+  const hasWanted = want !== "auto" && list.some((v) => v.gender === want);
+  return {
+    list,
+    hasWanted,
+    /** true bila suara lawan jenis akan dipakai sebagai kompromi */
+    compensate: want !== "auto" && !hasWanted && list.some((v) => v.gender !== "unknown"),
+  };
 }
