@@ -40,6 +40,10 @@ export type DeckSettings = {
   aspect: "16:9" | "9:16" | "1:1";
   /** gender suara narasi: ikuti avatar, atau paksa pria/wanita */
   voiceGender?: "auto" | "male" | "female";
+  /** "neural" = suara server (dewasa, natural); "device" = suara bawaan peramban */
+  ttsEngine?: "neural" | "device";
+  /** id suara neural, mis. "id-ID-ArdiNeural" */
+  neuralVoice?: string;
   /** voiceURI perangkat yang dipilih pengguna (opsional) */
   voiceURI?: string | null;
   /** kecepatan bicara (0.7 - 1.3) */

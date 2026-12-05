@@ -3,9 +3,10 @@
 import { SlideRenderer } from "./renderer";
 import { preloadPixarAvatar } from "./pixar";
 import { slideNarration, speechDuration } from "./narasi";
-import { normalizeForSpeech } from "./speech";
+import { normalizeForSpeech, splitForSpeech } from "./speech";
 import { animateState } from "./avatar";
 import { aspectSize, type AvatarConfig, type DeckSettings, type Slide, type Theme } from "./types";
+import { pickNeuralVoice, synthesizeSpeech } from "./ttsNeural";
 
 /** Render semua slide menjadi array canvas resolusi tinggi. */
 export async function renderSlideCanvases(
@@ -201,6 +202,12 @@ export type RecordOptions = {
   showAvatar?: boolean;
   /** animasi wajah saat merekam (default true) */
   animate?: boolean;
+  /** "neural" = suara server ikut terekam ke video (default bila narasi aktif) */
+  ttsEngine?: "neural" | "device";
+  /** id suara neural, mis. id-ID-ArdiNeural */
+  neuralVoice?: string;
+  /** karakter suara yang diminta (ikut avatar bila kosong) */
+  voiceGender?: "male" | "female" | "auto";
 };
 
 /**
@@ -229,6 +236,8 @@ export async function recordPresentation(opts: RecordOptions) {
   // AudioContext senyap untuk memenuhi syarat track audio pada beberapa encoder
   let ac: AudioContext | null = null;
   let dest: MediaStreamAudioDestinationNode | null = null;
+  /** titik sambung untuk audio narasi (masuk ke rekaman + speaker) */
+  let voiceBus: GainNode | null = null;
   try {
     ac = new (window.AudioContext || (window as any).webkitAudioContext)();
     dest = ac.createMediaStreamDestination();
@@ -237,9 +246,97 @@ export async function recordPresentation(opts: RecordOptions) {
     gain.gain.value = 0.0001;
     osc.connect(gain).connect(dest);
     osc.start();
+
+    voiceBus = ac.createGain();
+    voiceBus.gain.value = 1;
+    voiceBus.connect(dest);
+    voiceBus.connect(ac.destination); // pengguna tetap mendengar narasi
   } catch {
     /* opsional */
   }
+
+  /* ---- narasi neural: sintesis per slide, diputar & direkam ---- */
+  const lang: "id" | "en" = (opts.settings?.language as any) === "en" ? "en" : "id";
+  const wantNeural =
+    (opts.ttsEngine || (opts.settings as any)?.ttsEngine || "neural") === "neural" &&
+    (opts.settings?.narrator ?? true);
+  const neuralVoiceId =
+    opts.neuralVoice ||
+    (opts.settings as any)?.neuralVoice ||
+    pickNeuralVoice(lang, opts.voiceGender || "auto").id;
+  const neuralGender = opts.voiceGender || "auto";
+  let neuralOk = wantNeural;
+  let neuralSources: AudioBufferSourceNode[] = [];
+
+  function stopNeuralAudio() {
+    for (const src of neuralSources) {
+      try {
+        src.stop();
+      } catch {}
+    }
+    neuralSources = [];
+  }
+  /** Putar buffer audio narasi; resolve saat selesai. */
+  function playBuffer(buf: AudioBuffer): Promise<void> {
+    return new Promise((resolve) => {
+      if (!ac || !voiceBus) return resolve();
+      const src = ac.createBufferSource();
+      src.buffer = buf;
+      src.connect(voiceBus);
+      neuralSources.push(src);
+      src.onended = () => resolve();
+      src.start();
+    });
+  }
+
+  const narrations = opts.slides.map((s, i) =>
+    slideNarration(s, i, opts.slides.length, opts.settings?.language || "id")
+  );
+  const cleanNarrations = narrations.map((n) => normalizeForSpeech(n, opts.settings?.language || "id"));
+
+  // Sintesis seluruh narasi lebih dulu supaya video punya audio utuh & durasi pas
+  const audioPerSlide: { buf: AudioBuffer; text: string }[] = [];
+  if (neuralOk && ac) {
+    opts.onProgress?.(0);
+    for (let i = 0; i < cleanNarrations.length; i++) {
+      const text = cleanNarrations[i];
+      if (!text) {
+        audioPerSlide.push(null as any);
+        continue;
+      }
+      try {
+        const chunks = splitForSpeech(text, 180);
+        const parts: AudioBuffer[] = [];
+        for (const c of chunks) {
+          const { blob } = await synthesizeSpeech({
+            text: c,
+            voice: neuralVoiceId,
+            lang,
+            gender: neuralGender as any,
+            rate: (opts.settings as any)?.voiceRate ?? 1,
+          });
+          const arr = await blob.arrayBuffer();
+          parts.push(await ac.decodeAudioData(arr));
+        }
+        const total = parts.reduce((n, b) => n + b.duration, 0);
+        const buf = ac.createBuffer(2, Math.max(1, Math.ceil(total * ac.sampleRate)), ac.sampleRate);
+        let at = 0;
+        for (const b of parts) {
+          for (let ch = 0; ch < Math.min(2, b.numberOfChannels); ch++) {
+            buf.copyToChannel(b.getChannelData(ch), ch, at);
+          }
+          at += Math.ceil(b.duration * ac.sampleRate);
+        }
+        audioPerSlide.push({ buf, text });
+      } catch {
+        // server suara tidak tersedia -> lanjut tanpa audio neural
+        neuralOk = false;
+        audioPerSlide.length = 0;
+        break;
+      }
+    }
+  }
+  const speechOk = neuralOk;
 
   const videoStream = (canvas as any).captureStream(fps) as MediaStream;
   const tracks = [...videoStream.getVideoTracks(), ...(dest ? dest.stream.getAudioTracks() : [])];
@@ -254,10 +351,7 @@ export async function recordPresentation(opts: RecordOptions) {
     recorder.start(250);
   }
 
-  const narrations = opts.slides.map((s, i) =>
-    slideNarration(s, i, opts.slides.length, opts.settings?.language || "id")
-  );
-  const cleanNarrations = narrations.map((n) => normalizeForSpeech(n, opts.settings?.language || "id"));
+
 
   let slideIdx = 0;
   let slideStart = performance.now();
@@ -265,15 +359,33 @@ export async function recordPresentation(opts: RecordOptions) {
   let raf = 0;
   const t0 = performance.now();
 
-  const durOf = (s: Slide) => Math.max(4, Number(s.duration_sec || 12)) * 1000;
+  const durOf = (s: Slide, i?: number) => {
+    const minDur = Math.max(4, Number(s.duration_sec || 12)) * 1000;
+    const au = i != null ? audioPerSlide[i]?.buf.duration : undefined;
+    // bila ada audio narasi, durasi slide mengikuti panjang audionya
+    return au ? Math.max(minDur, (au + 0.8) * 1000) : minDur;
+  };
+
+  /** mulai audio narasi slide (bila tersedia) */
+  function startSlideAudio(i: number) {
+    stopNeuralAudio();
+    const entry = audioPerSlide[i];
+    if (!entry || !speechOk) return;
+    void playBuffer(entry.buf);
+  }
 
   function frame() {
     if (stopped) return;
     const now = performance.now();
     const elapsed = now - slideStart;
-    const dur = durOf(opts.slides[slideIdx]);
+    const dur = durOf(opts.slides[slideIdx], slideIdx);
     const p = Math.min(1, elapsed / dur);
     const gt = (now - t0) / 1000;
+    // lipsync: kalimat yang sedang diputar (bila ada audio), jika tidak narasi penuh
+    const au = speechOk ? audioPerSlide[slideIdx] : null;
+    const liveText = au
+      ? sentenceAt(au.buf.duration, elapsed / 1000, au.text)
+      : cleanNarrations[slideIdx] || undefined;
 
     renderer.drawSlide(
       ctx,
@@ -288,9 +400,9 @@ export async function recordPresentation(opts: RecordOptions) {
         progress: p,
         state: {
           ...animateState(gt, { talking: opts.animate !== false }),
-          // lipsync mengikuti narasi slide yang sedang direkam
-          words: opts.animate === false ? undefined : cleanNarrations[slideIdx] || undefined,
-          wordStart: 0,
+          // lipsync mengikuti kalimat yang benar-benar sedang berbunyi
+          words: opts.animate === false ? undefined : liveText,
+          wordStart: au ? au.buf.duration - elapsed / 1000 : 0,
           rate: (opts.settings as any)?.voiceRate ?? 1,
           energy: 0.6,
           expression: opts.avatar.expression || "warm",
@@ -304,7 +416,7 @@ export async function recordPresentation(opts: RecordOptions) {
       height
     );
 
-    const totalT = opts.slides.reduce((n, s) => n + durOf(s), 0);
+    const totalT = opts.slides.reduce((n, s, i) => n + durOf(s, i), 0);
     opts.onProgress?.(Math.min(1, (now - t0) / totalT));
 
     if (elapsed >= dur) {
@@ -315,6 +427,7 @@ export async function recordPresentation(opts: RecordOptions) {
       slideIdx += 1;
       slideStart = now;
       opts.onSlide?.(slideIdx);
+      startSlideAudio(slideIdx);
     }
     raf = requestAnimationFrame(frame);
   }
@@ -322,6 +435,7 @@ export async function recordPresentation(opts: RecordOptions) {
   function finish() {
     stopped = true;
     cancelAnimationFrame(raf);
+    stopNeuralAudio();
     setTimeout(() => {
       try {
         recorder?.stop();
@@ -341,12 +455,14 @@ export async function recordPresentation(opts: RecordOptions) {
     }, 260);
   }
 
+  startSlideAudio(0);
   raf = requestAnimationFrame(frame);
 
   return {
     stop() {
       stopped = true;
       cancelAnimationFrame(raf);
+      stopNeuralAudio();
       try {
         recorder?.stop();
       } catch {}
@@ -356,6 +472,24 @@ export async function recordPresentation(opts: RecordOptions) {
     },
     canvas,
   };
+}
+
+/** Ambil kalimat yang kira-kira sedang berbunyi pada detik tertentu. */
+function sentenceAt(totalSec: number, atSec: number, text: string) {
+  const sentences = text
+    .split(/(?<=[.!?])\s+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (sentences.length <= 1) return text;
+  const chars = sentences.map((s) => s.length);
+  const all = chars.reduce((a, b) => a + b, 0) || 1;
+  let acc = 0;
+  const ratio = totalSec > 0 ? Math.min(0.999, atSec / totalSec) : 0;
+  for (let i = 0; i < sentences.length; i++) {
+    acc += chars[i] / all;
+    if (ratio <= acc) return sentences[i];
+  }
+  return sentences[sentences.length - 1];
 }
 
 export function safeName(s: string) {

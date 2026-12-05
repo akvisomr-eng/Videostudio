@@ -4,6 +4,7 @@ import { SlideRenderer, VH, VW } from "./renderer";
 import { animateState } from "./avatar";
 import { slideNarration, speechDuration } from "./narasi";
 import { Narrator, genderFromPreset, guessVoiceGender, loadVoices, normalizeForSpeech, splitForSpeech } from "./speech";
+import { NeuralNarrator, neuralStatus, pickNeuralVoice } from "./ttsNeural";
 import { aspectSize, type AvatarConfig, type DeckSettings, type Slide, type Theme } from "./types";
 
 export type AutoplayCallbacks = {
@@ -31,6 +32,10 @@ type AutoplayOpts = {
   loop?: boolean;
   /** paksa suara tertentu (dipilih pengguna) */
   voiceURI?: string;
+  /** "neural" (default bila tersedia) atau "device" */
+  ttsEngine?: "neural" | "device";
+  /** id suara neural, mis. id-ID-ArdiNeural */
+  neuralVoice?: string;
   voiceGender?: "male" | "female" | "auto";
   voiceRate?: number;
 };
@@ -42,14 +47,34 @@ type AutoplayOpts = {
 export function autoplay(canvas: HTMLCanvasElement, opts: AutoplayOpts, cbs: AutoplayCallbacks = {}): AutoplayHandle {
   const renderer = new SlideRenderer();
   const lang = opts.settings?.language || "id";
-  const useVoice = (opts.settings?.narrator ?? true) && Narrator.isSupported();
+  const wantVoice = opts.settings?.narrator ?? true;
   const gender = opts.voiceGender || (opts.settings as any)?.voiceGender || genderFromPreset(opts.avatar?.preset);
   const voiceURI = opts.voiceURI ?? (opts.settings as any)?.voiceURI;
+  const rate = opts.voiceRate ?? (opts.settings as any)?.voiceRate ?? 1;
+
+  // mesin suara: neural (dewasa, natural) diutamakan; bisa dipaksa lewat settings
+  const enginePref = opts.ttsEngine || (opts.settings as any)?.ttsEngine || "neural";
+  let engine: "neural" | "device" = "device";
+  if (enginePref === "neural" && wantVoice) {
+    engine = "neural";
+  } else if (enginePref === "device") {
+    engine = "device";
+  }
+
+  const neuralVoice =
+    opts.neuralVoice ||
+    (opts.settings as any)?.neuralVoice ||
+    pickNeuralVoice(lang === "en" ? "en" : "id", gender === "auto" ? "auto" : gender).id;
+
+  const neural = new NeuralNarrator({ voice: neuralVoice, lang: lang === "en" ? "en" : "id", gender, rate });
+  const useVoice = wantVoice && (engine === "neural" || Narrator.isSupported());
+  const voiceLabel = engine === "neural" ? "neural" : "perangkat";
+
   const narrator = new Narrator({
     lang,
     gender,
     voiceURI,
-    rate: opts.voiceRate ?? (opts.settings as any)?.voiceRate ?? 1,
+    rate,
   });
 
   let raf = 0;
@@ -71,20 +96,82 @@ export function autoplay(canvas: HTMLCanvasElement, opts: AutoplayOpts, cbs: Aut
   const drawH = Math.round((drawW * h) / w);
 
   // laporkan suara yang benar-benar dipakai agar UI bisa memperingatkan
-  narrator.init().then(() => {
-    const v = narrator.getVoice();
-    if (!v) return;
-    const vg = guessVoiceGender(v);
+  if (engine === "neural") {
+    const nv = pickNeuralVoice(lang === "en" ? "en" : "id", gender === "auto" ? "auto" : gender);
     cbs.onVoice?.({
-      name: v.name,
-      lang: v.lang,
-      gender: vg,
-      matchesGender: gender === "auto" || vg === "unknown" || vg === gender,
-      matchesLang: narrator.voiceMatchesLanguage(),
+      name: `${nv.name} (neural)`,
+      lang: nv.lang,
+      gender: nv.gender,
+      matchesGender: true,
+      matchesLang: true,
     });
-  });
+  } else {
+    narrator.init().then(() => {
+      const v = narrator.getVoice();
+      if (!v) return;
+      const vg = guessVoiceGender(v);
+      cbs.onVoice?.({
+        name: v.name,
+        lang: v.lang,
+        gender: vg,
+        matchesGender: gender === "auto" || vg === "unknown" || vg === gender,
+        matchesLang: narrator.voiceMatchesLanguage(),
+      });
+    });
+  }
 
   const narrations = opts.slides.map((s, i) => slideNarration(s, i, opts.slides.length, lang));
+
+  /** Hentikan suara apa pun yang sedang berjalan (neural maupun perangkat). */
+  function stopVoice() {
+    try {
+      neural.cancel();
+    } catch {}
+    try {
+      narrator.cancel();
+    } catch {}
+    cbs.onTalking?.(false);
+  }
+
+  /** Ucapkan satu naskah dengan mesin yang sedang aktif. */
+  function speakText(text: string) {
+    if (!useVoice || !text) return;
+    const cbsSpeech: any = {
+      onStart: () => cbs.onTalking?.(true),
+      onChunk: (chunk: string) => {
+        // lipsync mengikuti frasa yang benar-benar sedang diucapkan
+        spokenText = chunk;
+        spokenStart = performance.now() / 1000;
+      },
+      onEnd: () => {
+        speechDone = true;
+        spokenText = "";
+        cbs.onTalking?.(false);
+      },
+      onError: () => {
+        // server suara gagal -> beralih ke suara perangkat, jangan biarkan slide macet
+        if (engine === "neural" && Narrator.isSupported()) {
+          engine = "device";
+          cbs.onVoice?.({
+            name: "suara perangkat (cadangan)",
+            lang,
+            gender,
+            matchesGender: true,
+            matchesLang: true,
+          });
+          narrator.speak(text, cbsSpeech);
+          return;
+        }
+        speechDone = true;
+        cbs.onTalking?.(false);
+      },
+    };
+    if (engine === "neural") {
+      neural.speakChunks(splitForSpeech(normalizeForSpeech(text, lang)), cbsSpeech);
+    } else {
+      narrator.speak(text, cbsSpeech);
+    }
+  }
 
   function beginSlide(i: number) {
     slideIdx = i;
@@ -104,19 +191,7 @@ export function autoplay(canvas: HTMLCanvasElement, opts: AutoplayOpts, cbs: Aut
     slideDuration = Math.max(minDur, speechSec + 1.2) * 1000;
 
     if (useVoice && currentNarration) {
-      narrator.speak(currentNarration, {
-        onStart: () => cbs.onTalking?.(true),
-        onChunk: (chunk) => {
-          // lipsync mengikuti frasa yang benar-benar sedang diucapkan
-          spokenText = chunk;
-          spokenStart = performance.now() / 1000;
-        },
-        onEnd: () => {
-          speechDone = true;
-          spokenText = "";
-          cbs.onTalking?.(false);
-        },
-      });
+      speakText(currentNarration);
     } else {
       cbs.onTalking?.(true);
       speechDone = true; // tanpa suara: cukup timer
@@ -139,8 +214,7 @@ export function autoplay(canvas: HTMLCanvasElement, opts: AutoplayOpts, cbs: Aut
           } else {
             stopped = true;
             cancelAnimationFrame(raf);
-            narrator.cancel();
-            cbs.onTalking?.(false);
+            stopVoice();
             cbs.onEnd?.();
             return;
           }
@@ -205,8 +279,7 @@ export function autoplay(canvas: HTMLCanvasElement, opts: AutoplayOpts, cbs: Aut
     stop() {
       stopped = true;
       cancelAnimationFrame(raf);
-      narrator.cancel();
-      cbs.onTalking?.(false);
+      stopVoice();
     },
     get paused() {
       return paused;
@@ -215,27 +288,12 @@ export function autoplay(canvas: HTMLCanvasElement, opts: AutoplayOpts, cbs: Aut
       if (!paused) {
         paused = true;
         pausedElapsed = performance.now() - slideStart - pausedElapsed;
-        narrator.cancel();
-        cbs.onTalking?.(false);
+        stopVoice();
       } else {
         paused = false;
         slideStart = performance.now() - pausedElapsed;
-        // ulangi kalimat yang sedang berjalan
-        const text = currentNarration;
-        if (useVoice && text) {
-          narrator.speak(text, {
-            onStart: () => cbs.onTalking?.(true),
-            onChunk: (chunk) => {
-              spokenText = chunk;
-              spokenStart = performance.now() / 1000;
-            },
-            onEnd: () => {
-              speechDone = true;
-              spokenText = "";
-              cbs.onTalking?.(false);
-            },
-          });
-        }
+        // ulangi narasi slide yang sedang berjalan
+        speakText(currentNarration);
       }
     },
   };

@@ -79,6 +79,13 @@ import {
   guessVoiceGender,
   type VoicePickOptions,
 } from "@/lib/speech";
+import {
+  NEURAL_VOICES,
+  NeuralNarrator,
+  neuralStatus,
+  neuralVoiceById,
+  pickNeuralVoice,
+} from "@/lib/ttsNeural";
 import { autoplay } from "@/lib/autorun";
 import {
   downloadBlob,
@@ -159,7 +166,7 @@ function StudioInner() {
 
   const [theme, setTheme] = useState<Theme>({ preset: "aurora", accent: "#12cf90", background: "#0b1220", font: "Inter" });
   const [avatar, setAvatar] = useState<AvatarConfig>({ preset: "pixar:eksekutif", illustration: true, expression: "warm", name: "Pak Dirga" });
-  const [settings, setSettings] = useState<DeckSettings>({ language: "id", narrator: true, captions: true, music: false, aspect: "16:9" });
+  const [settings, setSettings] = useState<DeckSettings>({ language: "id", narrator: true, captions: true, music: false, aspect: "16:9", ttsEngine: "neural" });
 
   const [active, setActive] = useState(0);
   const [playing, setPlaying] = useState(false);
@@ -177,6 +184,7 @@ function StudioInner() {
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
   const [testingVoice, setTestingVoice] = useState(false);
+  const [neuralReady, setNeuralReady] = useState<boolean | null>(null);
   const [lipText, setLipText] = useState("");
   const [lipStart, setLipStart] = useState(0);
   // generator avatar dari foto
@@ -196,6 +204,7 @@ function StudioInner() {
   const [photoName, setPhotoName] = useState("");
   const photoInput = useRef<HTMLInputElement | null>(null);
   const testNarrator = useRef<Narrator | null>(null);
+  const testNeural = useRef<NeuralNarrator | null>(null);
   const [promptVars, setPromptVars] = useState<Record<string, string>>(() => {
     const init: Record<string, string> = {};
     for (const v of PIXAR_PROMPT_VARIABLES) init[v.key] = v.options[0];
@@ -710,12 +719,15 @@ function StudioInner() {
         voiceURI: settings.voiceURI || undefined,
         voiceGender: effectiveGender(),
         voiceRate: settings.voiceRate ?? 1,
+        // pakai neural hanya bila layanan sudah terverifikasi siap
+        ttsEngine: neuralOn() && neuralReady ? "neural" : "device",
+        neuralVoice: activeNeuralVoice().id,
       },
       {
         onSlide: (i) => setActive(i),
         onTalking: (t) => setTalking(t),
         onVoice: (info) => {
-          if (!info.matchesGender) {
+          if (!info.matchesGender && !neuralOn()) {
             toast.push(
               `Suara "${info.name}" bukan karakter ${effectiveGender() === "male" ? "pria" : "wanita"}. Nada disesuaikan — pilih suara lain di panel Suara agar lebih pas.`,
               "info"
@@ -818,6 +830,10 @@ function StudioInner() {
       settings,
       projectTitle: title,
       fps: 30,
+      // video memakai suara neural dewasa bila tersedia (audio ikut terekam)
+      ttsEngine: neuralOn() && neuralReady !== false ? "neural" : "device",
+      neuralVoice: activeNeuralVoice().id,
+      voiceGender: effectiveGender(),
       onProgress: (p) => setProgress(p),
       onSlide: (i) => setActive(i),
       onDone: async (blob, ext) => {
@@ -907,6 +923,33 @@ function StudioInner() {
     }
   }
 
+  // ketersediaan suara neural (dewasa sungguhan)
+  useEffect(() => {
+    let alive = true;
+    neuralStatus().then((ok) => {
+      if (alive) setNeuralReady(ok);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  /** Suara neural yang sedang dipakai (selalu sesuai bahasa + gender). */
+  function activeNeuralVoice() {
+    const chosen = neuralVoiceById(settings.neuralVoice);
+    const lang = settings.language === "en" ? "en" : "id";
+    const g = effectiveGender();
+    if (chosen && (lang === "en" ? chosen.lang.startsWith("en") : !chosen.lang.startsWith("en"))) {
+      // bahasa cocok; pastikan gender cocok bila pengguna memilih pria/wanita
+      if (g === "auto" || chosen.gender === g) return chosen;
+    }
+    return pickNeuralVoice(lang, g === "auto" ? "auto" : g);
+  }
+
+  function neuralOn() {
+    return (settings.ttsEngine || "neural") === "neural";
+  }
+
   function effectiveGender() {
     return settings.voiceGender && settings.voiceGender !== "auto"
       ? settings.voiceGender
@@ -940,40 +983,28 @@ function StudioInner() {
   }
 
   function testVoice() {
-    if (!("speechSynthesis" in window)) {
-      toast.push("Peramban ini tidak mendukung suara narasi.", "err");
-      return;
-    }
-    testNarrator.current?.cancel();
-    setTestingVoice(true);
-    setTalking(true);
-    const n = new Narrator({
-      lang: settings.language,
-      gender: effectiveGender(),
-      voiceURI: settings.voiceURI || undefined,
-      rate: settings.voiceRate ?? 1,
-    });
-    testNarrator.current = n;
-    // tampilkan suara yang benar-benar dipakai + peringatan bila karakternya beda
-    n.init().then(() => {
-      const v = n.getVoice();
-      if (!v) {
-        toast.push("Tidak ada suara di perangkat ini.", "err");
-        return;
-      }
-      const vg = guessVoiceGender(v);
-      const want = effectiveGender();
-      const mismatch = want !== "auto" && vg !== "unknown" && vg !== want;
-      toast.push(
-        `Suara: ${v.name} (${v.lang})${mismatch ? " — nada disesuaikan" : ""}`,
-        mismatch ? "info" : "ok"
-      );
-    });
-    n.speak(
+    const sample =
       settings.language === "id"
-        ? "Halo, saya akan membawakan presentasi Anda hari ini. Pertumbuhan mencapai dua puluh empat persen."
-        : "Hello, I will be presenting for you today. Growth reached twenty four percent.",
-      {
+        ? "Halo, saya akan membawakan presentasi Anda hari ini. Pertumbuhan usaha mencapai dua puluh empat persen pada kuartal terakhir, dan kami siap memperluas pasar tahun depan."
+        : "Hello, I will be presenting for you today. Growth reached twenty four percent last quarter, and we are ready to expand next year.";
+
+    testNarrator.current?.cancel();
+    testNeural.current?.cancel();
+
+    // ---- mesin neural (dewasa sungguhan) ----
+    if (neuralOn()) {
+      const nv = activeNeuralVoice();
+      const n = new NeuralNarrator({
+        voice: nv.id,
+        lang: settings.language === "en" ? "en" : "id",
+        gender: effectiveGender(),
+        rate: settings.voiceRate ?? 1,
+      });
+      testNeural.current = n;
+      setTestingVoice(true);
+      setTalking(true);
+      toast.push(`Suara: ${nv.name} — ${nv.tone}`, "ok");
+      n.speak(sample, {
         onChunk: (chunk) => {
           setLipText(chunk);
           setLipStart(performance.now() / 1000);
@@ -983,15 +1014,50 @@ function StudioInner() {
           setTalking(false);
           setLipText("");
         },
-      }
-    );
-    if (n.getVoice()) {
-      const g = effectiveGender();
-      const voiceName = n.getVoice()!.name;
-      toast.push(`Suara: ${voiceName} (${g === "male" ? "pria" : g === "female" ? "wanita" : "otomatis"})`, "ok");
-    } else {
-      toast.push("Belum ada suara terpasang untuk bahasa ini di perangkat Anda.", "err");
+        onError: (e) => {
+          setTestingVoice(false);
+          setTalking(false);
+          setLipText("");
+          setNeuralReady(false);
+          toast.push(`Suara neural gagal: ${e.message}. Beralih ke suara perangkat.`, "err");
+        },
+      });
+      return;
     }
+
+    // ---- mesin perangkat (cadangan) ----
+    if (!("speechSynthesis" in window)) {
+      toast.push("Peramban ini tidak mendukung suara narasi.", "err");
+      return;
+    }
+    setTestingVoice(true);
+    setTalking(true);
+    const n = new Narrator({
+      lang: settings.language,
+      gender: effectiveGender(),
+      voiceURI: settings.voiceURI || undefined,
+      rate: settings.voiceRate ?? 1,
+    });
+    testNarrator.current = n;
+    n.init().then(() => {
+      const v = n.getVoice();
+      if (!v) {
+        toast.push("Tidak ada suara di perangkat ini.", "err");
+        return;
+      }
+      toast.push(`Suara perangkat: ${v.name} (${v.lang})`, "ok");
+    });
+    n.speak(sample, {
+      onChunk: (chunk) => {
+        setLipText(chunk);
+        setLipStart(performance.now() / 1000);
+      },
+      onEnd: () => {
+        setTestingVoice(false);
+        setTalking(false);
+        setLipText("");
+      },
+    });
   }
 
   function buildPrompt() {
@@ -1398,6 +1464,39 @@ function StudioInner() {
 
                   {/* ---- pemilihan suara ---- */}
                   <div className="mt-1 space-y-2 border-t border-white/8 pt-2.5">
+                    {/* mesin suara */}
+                    <div>
+                      <p className="mb-1 flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                        <span>Mesin suara</span>
+                        <span className={`normal-case ${neuralReady === false ? "text-amber-300" : "text-emerald-300"}`}>
+                          {neuralReady === null ? "memeriksa…" : neuralReady ? "neural siap" : "perangkat"}
+                        </span>
+                      </p>
+                      <div className="flex gap-1.5">
+                        {([
+                          ["neural", "Neural (dewasa)"],
+                          ["device", "Perangkat"],
+                        ] as const).map(([k, label]) => (
+                          <button
+                            key={k}
+                            onClick={() => setSettings({ ...settings, ttsEngine: k })}
+                            className={`chip flex-1 justify-center ${
+                              (settings.ttsEngine || "neural") === k
+                                ? "border-brand-500/50 bg-brand-500/15 text-brand-200"
+                                : ""
+                            }`}
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                      <p className="mt-1 text-[10px] leading-relaxed text-slate-500">
+                        {neuralOn()
+                          ? "Suara dewasa dari server — pria dan wanita jelas berbeda, intonasi & jeda alami."
+                          : "Memakai suara bawaan peramban. Karakter pria/wanita bergantung pada suara yang terpasang."}
+                      </p>
+                    </div>
+
                     <div>
                       <p className="mb-1 flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-slate-500">
                         <span>Karakter suara</span>
@@ -1406,7 +1505,7 @@ function StudioInner() {
                         </span>
                       </p>
                       <div className="flex gap-1.5">
-                        {([
+                        {([ 
                           ["auto", "Ikuti avatar"],
                           ["male", "Pria"],
                           ["female", "Wanita"],
@@ -1417,11 +1516,20 @@ function StudioInner() {
                               setSettings({
                                 ...settings,
                                 voiceGender: k,
-                                // pilih langsung suara perangkat yang cocok agar tidak salah karakter
+                                // untuk mesin perangkat pilih langsung suara yang cocok
                                 voiceURI:
-                                  k === "auto"
-                                    ? null
-                                    : bestVoiceFor(k as "male" | "female") || null,
+                                  k === "auto" || !neuralOn()
+                                    ? k === "auto"
+                                      ? null
+                                      : bestVoiceFor(k as "male" | "female") || null
+                                    : settings.voiceURI,
+                                // untuk mesin neural pilih id suara dewasa yang cocok
+                                neuralVoice:
+                                  neuralOn() && k !== "auto"
+                                    ? pickNeuralVoice(settings.language === "en" ? "en" : "id", k as "male" | "female").id
+                                    : neuralOn()
+                                      ? pickNeuralVoice(settings.language === "en" ? "en" : "id", "auto").id
+                                      : settings.neuralVoice,
                               })
                             }
                             className={`chip flex-1 justify-center ${
@@ -1436,30 +1544,60 @@ function StudioInner() {
                       </div>
                     </div>
 
-                    {genderWarning() && (
-                      <p className="rounded-lg border border-amber-400/25 bg-amber-400/10 px-2 py-1.5 text-[10px] leading-relaxed text-amber-200/90">
-                        {genderWarning()}
-                      </p>
+                    {/* daftar suara neural */}
+                    {neuralOn() ? (
+                      <div>
+                        <p className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-500">Suara neural</p>
+                        <select
+                          value={activeNeuralVoice().id}
+                          onChange={(e) => setSettings({ ...settings, neuralVoice: e.target.value })}
+                          className="w-full rounded-lg border border-white/10 bg-ink-950 px-2 py-1.5 text-[11px] text-slate-200"
+                        >
+                          {NEURAL_VOICES.filter((v) =>
+                            settings.language === "en"
+                              ? v.lang.startsWith("en")
+                              : v.lang.startsWith("id") || v.lang.startsWith("ms")
+                          ).map((v) => (
+                            <option key={v.id} value={v.id}>
+                              {v.gender === "male" ? "♂" : "♀"} {v.name} — {v.tone}
+                            </option>
+                          ))}
+                        </select>
+                        <p className="mt-1 text-[10px] leading-relaxed text-slate-500">
+                          Dipakai: <span className="text-slate-300">{activeNeuralVoice().name}</span> ·{" "}
+                          {activeNeuralVoice().gender === "male" ? "pria dewasa" : "wanita dewasa"}
+                        </p>
+                        {neuralReady === false && (
+                          <p className="mt-1 rounded-lg border border-amber-400/25 bg-amber-400/10 px-2 py-1.5 text-[10px] leading-relaxed text-amber-200/90">
+                            Layanan suara neural belum merespons. Narasi otomatis memakai suara perangkat sampai layanan siap.
+                          </p>
+                        )}
+                      </div>
+                    ) : (
+                      <div>
+                        <p className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-500">Suara perangkat</p>
+                        <select
+                          value={settings.voiceURI || ""}
+                          onChange={(e) => setSettings({ ...settings, voiceURI: e.target.value || null })}
+                          className="w-full rounded-lg border border-white/10 bg-ink-950 px-2 py-1.5 text-[11px] text-slate-200"
+                        >
+                          <option value="">Otomatis (paling sesuai)</option>
+                          {voicesForLang(voices, settings.language).map((v) => (
+                            <option key={v.voice.voiceURI} value={v.voice.voiceURI}>
+                              {v.gender === "male" ? "♂" : v.gender === "female" ? "♀" : "•"} {v.label}
+                            </option>
+                          ))}
+                        </select>
+                        {voiceLangWarning() && (
+                          <p className="mt-1 text-[10px] leading-relaxed text-amber-300/80">{voiceLangWarning()}</p>
+                        )}
+                        {genderWarning() && (
+                          <p className="mt-1 rounded-lg border border-amber-400/25 bg-amber-400/10 px-2 py-1.5 text-[10px] leading-relaxed text-amber-200/90">
+                            {genderWarning()}
+                          </p>
+                        )}
+                      </div>
                     )}
-
-                    <div>
-                      <p className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-500">Suara perangkat</p>
-                      <select
-                        value={settings.voiceURI || ""}
-                        onChange={(e) => setSettings({ ...settings, voiceURI: e.target.value || null })}
-                        className="w-full rounded-lg border border-white/10 bg-ink-950 px-2 py-1.5 text-[11px] text-slate-200"
-                      >
-                        <option value="">Otomatis (paling sesuai)</option>
-                        {voicesForLang(voices, settings.language).map((v) => (
-                          <option key={v.voice.voiceURI} value={v.voice.voiceURI}>
-                            {v.gender === "male" ? "♂" : v.gender === "female" ? "♀" : "•"} {v.label}
-                          </option>
-                        ))}
-                      </select>
-                      {voiceLangWarning() && (
-                        <p className="mt-1 text-[10px] leading-relaxed text-amber-300/80">{voiceLangWarning()}</p>
-                      )}
-                    </div>
 
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-[10px] uppercase tracking-wider text-slate-500">Kecepatan</span>
