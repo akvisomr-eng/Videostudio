@@ -80,8 +80,8 @@ function sha256Hex(bytes: Uint8Array) {
 /** Token keamanan Edge TTS: SHA256(WIN_EPOCH + token). */
 async function secMsGec() {
   // Windows file time epoch (1601-01-01) dalam detik
-  const ticks = (BigInt(Date.now()) + 11644473600000n) * 10000n;
-  const rounded = ticks - (ticks % 30000000000n); // bulatkan ke 5 menit
+  const ticks = (BigInt(Date.now()) + 11644473600000n) * 10000n; // 100 ns per satuan
+  const rounded = ticks - (ticks % 3000000000n); // bulatkan ke 5 menit (3e9 * 100ns)
   return sha256Hex(new TextEncoder().encode(`${rounded}${TRUSTED_CLIENT_TOKEN}`));
 }
 
@@ -110,6 +110,7 @@ async function synthesize(o: { voiceId: string; text: string; rate: number; pitc
   return await new Promise<Uint8Array>((resolve, reject) => {
     const chunks: Uint8Array[] = [];
     const ws = new WebSocket(url);
+    ws.binaryType = "arraybuffer";
     const connectionId = crypto.randomUUID().replace(/-/g, "");
     let settled = false;
     const fail = (e: unknown) => {
@@ -178,23 +179,135 @@ async function synthesize(o: { voiceId: string; text: string; rate: number; pitc
   });
 }
 
+/* ---------------- provider cadangan (gratis, tanpa key) ---------------- */
+
+/** Nama suara StreamElements (Amazon Polly) untuk tiap suara aplikasi. */
+const SE_VOICE: Record<string, string> = {
+  "id-ID-ArdiNeural": "Polly.Andika", // pria dewasa Indonesia
+  "id-ID-GadisNeural": "Polly.Andika", // Polly belum punya wanita ID; dipakai gugur
+  "ms-MY-OsmanNeural": "Polly.Andika",
+  "ms-MY-YasminNeural": "Polly.Andika",
+  "en-US-GuyNeural": "Polly.Matthew",
+  "en-US-BrianNeural": "Polly.Matthew",
+  "en-GB-RyanNeural": "Polly.Brian",
+  "en-US-AriaNeural": "Polly.Joanna",
+  "en-GB-SoniaNeural": "Polly.Amy",
+};
+
+async function fetchBytes(url: string, ms = 12000): Promise<Uint8Array> {
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), ms);
+  try {
+    const res = await fetch(url, {
+      signal: ctl.signal,
+      headers: {
+        "user-agent":
+          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36 Edg/130.0.0.0",
+        accept: "*/*",
+        "accept-language": "id-ID,id;q=0.9,en;q=0.8",
+      },
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const buf = new Uint8Array(await res.arrayBuffer());
+    if (!buf.length) throw new Error("audio kosong");
+    return buf;
+  } finally {
+    clearTimeout(t);
+  }
+}
+
+/** StreamElements (Amazon Polly) — suara pria Indonesia "Andika" tersedia. */
+async function synthStreamElements(voiceName: string, text: string) {
+  const url =
+    "https://api.streamelements.com/kappa/v2/speech?voice=" +
+    encodeURIComponent(voiceName) +
+    "&text=" +
+    encodeURIComponent(text.slice(0, 500));
+  return await fetchBytes(url);
+}
+
+/** Google Translate TTS — cadangan terakhir (wanita, tapi selalu tersedia). */
+async function synthGoogle(text: string, lang: string) {
+  const tl = lang === "en" ? "en" : "id";
+  const q = text.slice(0, 200);
+  const url =
+    "https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=" +
+    tl +
+    "&q=" +
+    encodeURIComponent(q);
+  return await fetchBytes(url);
+}
+
+/** Edge TTS dengan batas waktu; kalau lambat/gagal, lanjut ke provider lain. */
+async function synthEdgeLimited(o: { voiceId: string; text: string; rate: number; pitch: number }, ms = 9000) {
+  return await Promise.race([
+    synthesize(o),
+    new Promise<Uint8Array>((_, rej) => setTimeout(() => rej(new Error("edge timeout")), ms)),
+  ]);
+}
+
+/** Sintesis dengan urutan provider: Edge → StreamElements → Google TTS. */
+async function synthAny(o: {
+  voice: { id: string; lang: string; gender: string };
+  text: string;
+  rate: number;
+  pitch: number;
+  lang: string;
+}) {
+  const tries: { name: string; run: () => Promise<Uint8Array> }[] = [
+    {
+      name: "edge",
+      run: () => synthEdgeLimited({ voiceId: o.voice.id, text: o.text, rate: o.rate, pitch: o.pitch }),
+    },
+    {
+      name: "streamelements",
+      run: () => synthStreamElements(SE_VOICE[o.voice.id] || "Polly.Andika", o.text),
+    },
+    {
+      name: "google",
+      run: () => synthGoogle(o.text, o.lang),
+    },
+  ];
+
+  // suara wanita Indonesia: Polly tidak punya, jadi langsung ke urutan berikutnya
+  const errors: string[] = [];
+  for (const t of tries) {
+    try {
+      const audio = await t.run();
+      if (audio.length > 1000) return { audio, provider: t.name };
+      errors.push(`${t.name}: audio terlalu pendek`);
+    } catch (e) {
+      errors.push(`${t.name}: ${String((e as Error)?.message || e)}`);
+    }
+  }
+  throw new Error(errors.join(" | "));
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
 
   if (req.method === "GET") {
     const url = new URL(req.url);
     if (url.searchParams.get("probe")) {
+      const want = url.searchParams.get("voice") || "id-ID-ArdiNeural";
       try {
         const audio = await synthesize({
-          voiceId: "id-ID-ArdiNeural",
-          text: "Halo, ini uji suara pria dewasa.",
+          voiceId: want,
+          text: "Halo, ini uji suara dewasa. Pertumbuhan mencapai dua puluh empat persen.",
           rate: 1,
           pitch: 0,
           style: "narration",
         });
-        return json({ ok: true, bytes: audio.length });
+        return new Response(audio as unknown as BodyInit, {
+          headers: {
+            ...CORS,
+            "content-type": "audio/mpeg",
+            "x-voice": want,
+            "access-control-expose-headers": "x-voice, x-voice-gender",
+          },
+        });
       } catch (e) {
-        return json({ ok: false, error: String((e as Error)?.message || e) }, 502);
+        return json({ ok: false, voice: want, error: String((e as Error)?.message || e) }, 502);
       }
     }
     return json({ service: "tts-neural", voices: VOICES, format: "audio/mpeg" });
@@ -226,16 +339,18 @@ Deno.serve(async (req) => {
 
   try {
     const parts: Uint8Array[] = [];
+    let provider = "";
     for (const seg of segments) {
       if (!seg.text.trim()) continue;
-      const audio = await synthesize({
-        voiceId: voice.id,
+      const r = await synthAny({
+        voice,
         text: seg.text,
         rate: Math.max(0.6, Math.min(1.6, seg.rate)),
         pitch: Math.max(-40, Math.min(40, seg.pitch)),
-        style: String(body.style || "narration"),
+        lang: String(body.lang || "id"),
       });
-      parts.push(audio);
+      provider = r.provider;
+      parts.push(r.audio);
     }
     if (!parts.length) return json({ error: "tidak ada teks untuk disintesis" }, 400);
 
@@ -247,13 +362,15 @@ Deno.serve(async (req) => {
       off += p.length;
     }
 
-    return new Response(out, {
+    return new Response(out as unknown as BodyInit, {
       headers: {
         ...CORS,
         "content-type": "audio/mpeg",
         "cache-control": "public, max-age=86400",
         "x-voice": voice.id,
         "x-voice-gender": voice.gender,
+        "x-provider": provider,
+        "access-control-expose-headers": "x-voice, x-voice-gender, x-provider",
       },
     });
   } catch (e) {

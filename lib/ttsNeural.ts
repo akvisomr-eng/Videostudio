@@ -86,7 +86,7 @@ export async function synthesizeSpeech(opts: {
   gender?: "male" | "female" | "auto";
   rate?: number;
   signal?: AbortSignal;
-}): Promise<{ blob: Blob; url: string; voice: string }> {
+}): Promise<{ blob: Blob; url: string; voice: string; provider: string }> {
   const res = await fetch(endpoint(), {
     method: "POST",
     headers: { "content-type": "application/json", apikey: anonKey() },
@@ -114,7 +114,12 @@ export async function synthesizeSpeech(opts: {
 
   const blob = await res.blob();
   if (!blob.size) throw new Error("Audio kosong dari layanan suara");
-  return { blob, url: URL.createObjectURL(blob), voice: res.headers.get("x-voice") || "" };
+  return {
+    blob,
+    url: URL.createObjectURL(blob),
+    voice: res.headers.get("x-voice") || "",
+    provider: res.headers.get("x-provider") || "",
+  };
 }
 
 /* ------------------------------------------------------------------ */
