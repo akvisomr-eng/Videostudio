@@ -1,9 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 
 /**
- * Uji cepat layanan suara neural dari sisi server.
- * GET /api/tts-probe             -> daftar suara
- * GET /api/tts-probe?voice=...   -> unduh audio uji
+ * Diagnostik layanan suara neural. Karena server aplikasi bisa saja tidak
+ * punya akses internet (mis. saat pengembangan di sandbox), halaman uji
+ * memutar audio langsung dari browser. Route ini hanya untuk debug.
+ *
+ * GET /api/tts-probe            -> status layanan
+ * GET /api/tts-probe?voice=...  -> audio uji (diteruskan apa adanya)
  */
 export const dynamic = "force-dynamic";
 
@@ -12,10 +15,12 @@ const KEY = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "";
 
 export async function GET(req: NextRequest) {
   const voice = req.nextUrl.searchParams.get("voice");
-  const probe = req.nextUrl.searchParams.has("probe") || !!voice;
-  const target = probe
-    ? `${BASE}?probe=1&voice=${encodeURIComponent(voice || "id-ID-ArdiNeural")}`
-    : BASE;
+  const debug = req.nextUrl.searchParams.has("debug");
+  const target = debug
+    ? `${BASE}?debug=1&voice=${encodeURIComponent(voice || "id-ID-ArdiNeural")}`
+    : voice
+      ? `${BASE}?probe=1&voice=${encodeURIComponent(voice)}`
+      : BASE;
 
   try {
     const res = await fetch(target, {
@@ -27,15 +32,22 @@ export async function GET(req: NextRequest) {
       const buf = await res.arrayBuffer();
       return new NextResponse(buf, {
         status: res.status,
-        headers: { "content-type": "audio/mpeg", "x-voice": res.headers.get("x-voice") || "" },
+        headers: {
+          "content-type": "audio/mpeg",
+          "x-voice": res.headers.get("x-voice") || "",
+          "x-provider": res.headers.get("x-provider") || "",
+        },
       });
     }
     const text = await res.text();
-    return NextResponse.json(
-      { status: res.status, body: text.slice(0, 2000) },
-      { status: res.status }
-    );
+    return NextResponse.json({ status: res.status, body: text.slice(0, 2000) }, { status: res.status });
   } catch (e: any) {
-    return NextResponse.json({ error: String(e?.message || e) }, { status: 502 });
+    return NextResponse.json(
+      {
+        error: String(e?.message || e),
+        hint: "Server aplikasi tidak dapat menjangkau internet. Buka /uji-suara dari browser Anda (audio diputar langsung dari browser).",
+      },
+      { status: 502 }
+    );
   }
 }

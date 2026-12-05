@@ -47,6 +47,8 @@ Baris dengan format `nilai | label` otomatis menjadi kartu KPI pada layout Stati
 - Kecepatan bicara dapat diatur 0,75×–1,30×; gunakan tombol **Tes suara** sebelum merekam.
   Tombol itu menyebutkan nama suara yang benar-benar dipakai.
 - Halaman **/uji-suara** memutar contoh tiap suara neural untuk membandingkan pria vs wanita.
+  Audio diputar langsung dari browser Anda; status "siap" dan nama provider
+  (edge/google) tampil di halaman itu untuk memastikan suara pria benar-benar aktif.
 - Narasi neural juga ikut **terekam ke video** saat mengekspor (durasi slide menyesuaikan
   panjang audionya). Bila layanan suara tidak dapat dihubungi, aplikasi otomatis memakai
   suara perangkat agar presentasi tetap berjalan.

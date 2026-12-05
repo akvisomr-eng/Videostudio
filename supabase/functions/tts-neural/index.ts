@@ -1,14 +1,19 @@
 // Videostudio — TTS Neural (gratis, tanpa API key)
 //
-// Suara narasi DEWASA sungguhan (bukan manipulasi pitch), berlapis provider:
-//   1. Microsoft Edge "Read Aloud"  → id-ID-ArdiNeural (pria), id-ID-GadisNeural (wanita)
-//   2. StreamElements (Amazon Polly) → Polly.Andika (pria dewasa Indonesia)
-//   3. Google Translate TTS          → selalu tersedia (wanita)
+// Suara narasi DEWASA sungguhan dari Microsoft Edge "Read Aloud":
+//   id-ID-ArdiNeural  (pria Indonesia)   id-ID-GadisNeural (wanita Indonesia)
+//   ms-MY-OsmanNeural / ms-MY-YasminNeural, plus suara Inggris.
 //
-// POST { text | segments[], voice?, lang?, gender?, rate?, pitch? }  → audio/mpeg
-//   header balasan: x-voice, x-voice-gender, x-provider
-// GET  → { service, voices[], format }
-// GET ?probe=1[&voice=…] → audio uji (untuk memastikan layanan hidup)
+// Microsoft sudah memindahkan layanan ke api.msedgeservices.com dan menolak
+// koneksi yang tidak membawa sidik jari klien Edge (User-Agent, Origin, cookie
+// MUID). Runtime WebSocket bawaan tidak bisa mengirim header itu, jadi modul ini
+// melakukan handshake RFC 6455 sendiri di atas TLS mentah (Deno.connectTls) dan
+// mengemas/membongkar frame WebSocket secara manual.
+//
+// POST { text | segments[], voice?, lang?, gender?, rate?, pitch? } → audio/mpeg
+//   header: x-voice, x-voice-gender, x-provider
+// GET  → { service, voices[], format };  GET ?probe=1[&voice=...] → audio uji
+// GET  ?debug=1 → diagnostik provider (JSON)
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -39,15 +44,14 @@ const VOICES: Voice[] = [
 
 const byId = new Map(VOICES.map((v) => [v.id.toLowerCase(), v]));
 
-/** Hormati id eksplisit; kalau tidak ada pakai bahasa + gender. */
 function chooseVoice(voiceId: string | undefined, lang: string, gender: string): Voice {
   if (voiceId) {
     const hit = byId.get(voiceId.toLowerCase());
     if (hit) return hit;
   }
-  const wantLang = (lang || "id").toLowerCase().startsWith("en") ? "en" : "id";
+  const wantEn = (lang || "id").toLowerCase().startsWith("en");
   const pool = VOICES.filter((v) =>
-    wantLang === "en" ? v.lang.startsWith("en") : v.lang.startsWith("id") || v.lang.startsWith("ms"),
+    wantEn ? v.lang.startsWith("en") : v.lang.startsWith("id") || v.lang.startsWith("ms"),
   );
   const byGender = pool.filter((v) => (gender === "auto" ? true : v.gender === gender));
   const list = (byGender.length ? byGender : pool).slice();
@@ -55,14 +59,16 @@ function chooseVoice(voiceId: string | undefined, lang: string, gender: string):
   return list[0] || VOICES[0];
 }
 
-/* ------------------------- 1. Edge Read Aloud ------------------------- */
+/* ================== Edge Read Aloud lewat TLS mentah ================== */
 
-const TRUSTED_CLIENT_TOKEN = "6A5AA1D4EAFF4E9FB37E23D68491D6F4";
+const SUBSCRIPTION_KEY = "6A5AA1D4EAFF4E9FB37E23D68491D6F4";
 const CHROMIUM_FULL_VERSION = "130.0.2849.68";
-const SEC_MS_GEC_VERSION = `1-${CHROMIUM_FULL_VERSION}`;
-const WSS_URL =
-  `wss://speech.platform.bing.com/consumer/speech/synthesize/readaloud/edge/v1` +
-  `?TrustedClientToken=${TRUSTED_CLIENT_TOKEN}&Sec-MS-GEC-Version=${SEC_MS_GEC_VERSION}`;
+const EDGE_HOST = "api.msedgeservices.com";
+const EDGE_ORIGIN = "chrome-extension://jdiccldimpdaibmpdkjnbmckianbfold";
+
+const EDGE_UA =
+  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) " +
+  `Chrome/130.0.0.0 Safari/537.36 Edg/130.0.0.0`;
 
 function sha256Hex(bytes: Uint8Array): Promise<string> {
   return crypto.subtle.digest("SHA-256", bytes).then((buf) =>
@@ -73,11 +79,11 @@ function sha256Hex(bytes: Uint8Array): Promise<string> {
   );
 }
 
-/** Token keamanan Edge: SHA256 dari Windows-ticks (dibulatkan 5 menit) + token. */
+/** Token keamanan Microsoft: SHA256(Windows-ticks dibulatkan 5 menit + kunci). */
 async function secMsGec() {
-  const ticks = (BigInt(Date.now()) + 11644473600000n) * 10000n; // 100 ns per tick
-  const rounded = ticks - (ticks % 3000000000n); // 5 menit
-  return sha256Hex(new TextEncoder().encode(`${rounded}${TRUSTED_CLIENT_TOKEN}`));
+  const ticks = (BigInt(Date.now()) + 11644473600000n) * 10000n;
+  const rounded = ticks - (ticks % 3000000000n);
+  return sha256Hex(new TextEncoder().encode(`${rounded}${SUBSCRIPTION_KEY}`));
 }
 
 function escapeXml(s: string) {
@@ -97,194 +103,296 @@ function ssml(voiceId: string, text: string, rate: number, pitch: number) {
   );
 }
 
-async function synthEdge(o: { voiceId: string; text: string; rate: number; pitch: number }) {
-  const gec = await secMsGec();
-  const url = `${WSS_URL}&Sec-MS-GEC=${gec}`;
+/** Klien WebSocket minimal (RFC 6455) di atas TLS mentah. */
+class RawSocket {
+  private conn: Deno.TlsConn;
+  private buf = new Uint8Array(0);
+  private closed = false;
 
-  return await new Promise<Uint8Array>((resolve, reject) => {
-    const chunks: Uint8Array[] = [];
-    let ws: WebSocket;
-    try {
-      ws = new WebSocket(url);
-    } catch (e) {
-      return reject(e instanceof Error ? e : new Error(String(e)));
+  private constructor(conn: Deno.TlsConn) {
+    this.conn = conn;
+  }
+
+  static async open(path: string, extra: Record<string, string> = {}) {
+    const conn = await Deno.connectTls({ hostname: EDGE_HOST, port: 443, alpnProtocols: ["http/1.1"] });
+    const rnd = crypto.getRandomValues(new Uint8Array(16));
+    const key = btoa(String.fromCharCode(...rnd));
+    let req =
+      `GET ${path} HTTP/1.1\r\n` +
+      `Host: ${EDGE_HOST}\r\n` +
+      `Upgrade: websocket\r\n` +
+      `Connection: Upgrade\r\n` +
+      `Sec-WebSocket-Key: ${key}\r\n` +
+      `Sec-WebSocket-Version: 13\r\n` +
+      `User-Agent: ${EDGE_UA}\r\n` +
+      `Origin: ${EDGE_ORIGIN}\r\n` +
+      `Accept-Language: id-ID,id;q=0.9,en;q=0.8\r\n` +
+      `Cache-Control: no-cache\r\n` +
+      `Pragma: no-cache\r\n`;
+    for (const [k, v] of Object.entries(extra)) req += `${k}: ${v}\r\n`;
+    req += "\r\n";
+    await conn.write(new TextEncoder().encode(req));
+
+    const sock = new RawSocket(conn);
+    const head = await sock.readSome();
+    const text = new TextDecoder().decode(head.bytes);
+    const end = text.indexOf("\r\n\r\n");
+    if (!text.startsWith("HTTP/1.1 101")) {
+      const first = text.split("\r\n")[0];
+      throw new Error(`handshake ditolak: ${first || "tanpa balasan"}`);
     }
-    ws.binaryType = "arraybuffer";
+    // sisakan byte setelah header (bisa saja sudah berisi frame)
+    sock.buf = head.rest.length && end >= 0 ? head.rest : sock.buf;
+    return sock;
+  }
 
-    const requestId = crypto.randomUUID().replace(/-/g, "");
-    let settled = false;
-    const fail = (e: unknown) => {
-      if (settled) return;
-      settled = true;
-      try {
-        ws.close();
-      } catch {
-        /* ignore */
-      }
-      reject(e instanceof Error ? e : new Error(String(e)));
-    };
-    const timer = setTimeout(() => fail(new Error("timeout sintesis")), 25000);
+  private async readSome(): Promise<{ bytes: Uint8Array; rest: Uint8Array }> {
+    const chunk = new Uint8Array(16384);
+    const n = await this.conn.read(chunk);
+    const bytes = chunk.subarray(0, n ?? 0);
+    const text = new TextDecoder().decode(bytes);
+    const idx = text.indexOf("\r\n\r\n");
+    const rest = idx >= 0 ? bytes.subarray(new TextEncoder().encode(text.slice(0, idx + 4)).length) : new Uint8Array(0);
+    return { bytes, rest };
+  }
 
-    ws.onopen = () => {
-      ws.send(
-        `X-Timestamp:${new Date().toString()}\r\n` +
-          `Content-Type:application/json; charset=utf-8\r\n` +
-          `Path:speech.config\r\n\r\n` +
-          JSON.stringify({
-            context: {
-              synthesis: {
-                audio: {
-                  metadataoptions: { sentenceBoundaryEnabled: false, wordBoundaryEnabled: false },
-                  outputFormat: "audio-24khz-48kbitrate-mono-mp3",
-                },
-              },
-            },
-          }),
-      );
-      ws.send(
-        `X-RequestId:${requestId}\r\n` +
-          `Content-Type:application/ssml+xml\r\n` +
-          `X-Timestamp:${new Date().toString()}Z\r\n` +
-          `Path:ssml\r\n\r\n` +
-          ssml(o.voiceId, o.text, o.rate, o.pitch),
-      );
-    };
+  /** Kirim frame teks. */
+  async sendText(payload: string) {
+    await this.sendFrame(0x1, new TextEncoder().encode(payload));
+  }
 
-    ws.onmessage = (ev) => {
-      if (typeof ev.data === "string") {
-        if (ev.data.includes("Path:turn.end")) {
-          settled = true;
-          clearTimeout(timer);
-          try {
-            ws.close();
-          } catch {
-            /* ignore */
-          }
-          if (!chunks.length) return reject(new Error("audio kosong"));
-          const total = chunks.reduce((n, c) => n + c.length, 0);
-          const out = new Uint8Array(total);
-          let off = 0;
-          for (const c of chunks) {
-            out.set(c, off);
-            off += c.length;
-          }
-          resolve(out);
+  private async sendFrame(opcode: number, data: Uint8Array) {
+    const len = data.length;
+    let header: Uint8Array;
+    if (len < 126) {
+      header = new Uint8Array([0x80 | opcode, 0x80 | len]);
+    } else if (len < 65536) {
+      header = new Uint8Array([0x80 | opcode, 0x80 | 126, (len >> 8) & 0xff, len & 0xff]);
+    } else {
+      header = new Uint8Array(10);
+      header[0] = 0x80 | opcode;
+      header[1] = 0x80 | 127;
+      const view = new DataView(header.buffer);
+      view.setUint32(2, Math.floor(len / 2 ** 32));
+      view.setUint32(6, len % 2 ** 32);
+    }
+    const mask = crypto.getRandomValues(new Uint8Array(4));
+    const masked = new Uint8Array(len);
+    for (let i = 0; i < len; i++) masked[i] = data[i] ^ mask[i % 4];
+    const out = new Uint8Array(header.length + 4 + len);
+    out.set(header, 0);
+    out.set(mask, header.length);
+    out.set(masked, header.length + 4);
+    await this.conn.write(out);
+  }
+
+  /** Ambil frame berikutnya: { type: "text"|"binary"|"close", data }. */
+  async next(): Promise<{ type: string; data: Uint8Array } | null> {
+    while (true) {
+      if (this.closed) return null;
+      const frame = this.parseFrame();
+      if (frame) {
+        if (frame.opcode === 0x8) {
+          this.closed = true;
+          return { type: "close", data: frame.data };
         }
-        return;
+        if (frame.opcode === 0x9) {
+          await this.sendFrame(0xa, frame.data); // pong
+          continue;
+        }
+        if (frame.opcode === 0x1) return { type: "text", data: frame.data };
+        if (frame.opcode === 0x2) return { type: "binary", data: frame.data };
+        if (frame.opcode === 0x0) return { type: "binary", data: frame.data };
+        continue;
       }
-      // frame biner: 2 byte panjang header (big endian) + header + audio
-      const buf = new Uint8Array(ev.data as ArrayBuffer);
-      if (buf.length < 2) return;
-      const headerLen = (buf[0] << 8) | buf[1];
-      const start = 2 + headerLen;
-      if (buf.length > start) chunks.push(buf.slice(start));
-    };
+      const chunk = new Uint8Array(16384);
+      const n = await this.conn.read(chunk);
+      if (!n) {
+        this.closed = true;
+        return null;
+      }
+      const merged = new Uint8Array(this.buf.length + n);
+      merged.set(this.buf, 0);
+      merged.set(chunk.subarray(0, n), this.buf.length);
+      this.buf = merged;
+    }
+  }
 
-    ws.onerror = () => fail(new Error("koneksi ke layanan suara gagal"));
-    ws.onclose = (e) => {
-      if (!settled && !chunks.length) fail(new Error(`koneksi ditutup (${e.code})`));
-    };
-  });
+  private parseFrame(): { opcode: number; data: Uint8Array } | null {
+    const b = this.buf;
+    if (b.length < 2) return null;
+    const opcode = b[0] & 0x0f;
+    const masked = (b[1] & 0x80) !== 0;
+    let len = b[1] & 0x7f;
+    let off = 2;
+    if (len === 126) {
+      if (b.length < 4) return null;
+      len = (b[2] << 8) | b[3];
+      off = 4;
+    } else if (len === 127) {
+      if (b.length < 10) return null;
+      const view = new DataView(b.buffer, b.byteOffset, b.byteLength);
+      len = Number(view.getBigUint64(2));
+      off = 10;
+    }
+    let maskKey: Uint8Array | null = null;
+    if (masked) {
+      if (b.length < off + 4) return null;
+      maskKey = b.subarray(off, off + 4);
+      off += 4;
+    }
+    if (b.length < off + len) return null;
+    let data = b.subarray(off, off + len);
+    if (maskKey) {
+      const copy = new Uint8Array(len);
+      for (let i = 0; i < len; i++) copy[i] = data[i] ^ maskKey[i % 4];
+      data = copy;
+    }
+    this.buf = b.subarray(off + len);
+    return { opcode, data };
+  }
+
+  close() {
+    this.closed = true;
+    try {
+      this.conn.close();
+    } catch {
+      /* ignore */
+    }
+  }
 }
 
-/* --------------------- 2-3. Provider cadangan --------------------- */
+/** Sintesis Edge. Mengembalikan MP3 (Uint8Array). */
+async function synthEdge(o: { voiceId: string; text: string; rate: number; pitch: number }) {
+  const gec = await secMsGec();
+  const path =
+    `/tts/cognitiveservices/websocket/v1` +
+    `?Ocp-Apim-Subscription-Key=${SUBSCRIPTION_KEY}` +
+    `&Sec-MS-GEC=${gec}` +
+    `&Sec-MS-GEC-Version=1-${CHROMIUM_FULL_VERSION}` +
+    `&ConnectionId=${crypto.randomUUID().replace(/-/g, "")}`;
+  const sock = await RawSocket.open(path);
+  const chunks: Uint8Array[] = [];
+  let total = 0;
 
-const SE_VOICE: Record<string, string> = {
-  "id-ID-ArdiNeural": "Polly.Andika", // pria dewasa Indonesia
-  "id-ID-GadisNeural": "Polly.Andika",
-  "ms-MY-OsmanNeural": "Polly.Andika",
-  "ms-MY-YasminNeural": "Polly.Andika",
-  "en-US-GuyNeural": "Polly.Matthew",
-  "en-US-BrianNeural": "Polly.Matthew",
-  "en-GB-RyanNeural": "Polly.Brian",
-  "en-US-AriaNeural": "Polly.Joanna",
-  "en-GB-SoniaNeural": "Polly.Amy",
-};
+  try {
+    await sock.sendText(
+      `X-Timestamp:${new Date().toString()}\r\n` +
+        `Content-Type:application/json; charset=utf-8\r\n` +
+        `Path:speech.config\r\n\r\n` +
+        JSON.stringify({
+          context: {
+            synthesis: {
+              audio: {
+                metadataoptions: { sentenceBoundaryEnabled: false, wordBoundaryEnabled: false },
+                outputFormat: "audio-24khz-48kbitrate-mono-mp3",
+              },
+            },
+          },
+        }),
+    );
+    await sock.sendText(
+      `X-RequestId:${crypto.randomUUID().replace(/-/g, "")}\r\n` +
+        `Content-Type:application/ssml+xml\r\n` +
+        `X-Timestamp:${new Date().toString()}Z\r\n` +
+        `Path:ssml\r\n\r\n` +
+        ssml(o.voiceId, o.text, o.rate, o.pitch),
+    );
 
-const UA =
-  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) " +
-  "Chrome/130.0.0.0 Safari/537.36 Edg/130.0.0.0";
+    const deadline = Date.now() + 20000;
+    while (Date.now() < deadline) {
+      const frame = await sock.next();
+      if (!frame) break;
+      if (frame.type === "close") break;
+      if (frame.type === "text") {
+        const s = new TextDecoder().decode(frame.data);
+        if (s.includes("Path:turn.end")) break;
+        continue;
+      }
+      // biner: 2 byte panjang header + header + audio
+      const data = frame.data;
+      if (data.length < 2) continue;
+      const headerLen = (data[0] << 8) | data[1];
+      const start = 2 + headerLen;
+      if (data.length > start) {
+        chunks.push(data.slice(start));
+        total += data.length - start;
+      }
+    }
+  } finally {
+    sock.close();
+  }
 
-async function fetchBytes(url: string, ms = 12000): Promise<Uint8Array> {
+  if (!total) throw new Error("audio kosong dari Edge");
+  const out = new Uint8Array(total);
+  let off = 0;
+  for (const c of chunks) {
+    out.set(c, off);
+    off += c.length;
+  }
+  return out;
+}
+
+/* --------------------- cadangan: Google Translate TTS --------------------- */
+
+async function synthGoogle(text: string, lang: string) {
+  const tl = lang === "en" ? "en" : "id";
+  const url =
+    "https://translate.googleapis.com/translate_tts?ie=UTF-8&client=gtx&tl=" +
+    tl +
+    "&q=" +
+    encodeURIComponent(text.slice(0, 190));
   const ctl = new AbortController();
-  const timer = setTimeout(() => ctl.abort(), ms);
+  const timer = setTimeout(() => ctl.abort(), 12000);
   try {
     const res = await fetch(url, {
       signal: ctl.signal,
-      headers: { "user-agent": UA, accept: "*/*", "accept-language": "id-ID,id;q=0.9,en;q=0.8" },
+      headers: {
+        "user-agent": EDGE_UA,
+        accept: "*/*",
+        "accept-language": "id-ID,id;q=0.9",
+        referer: "https://translate.google.com/",
+      },
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const buf = new Uint8Array(await res.arrayBuffer());
-    if (!buf.length) throw new Error("audio kosong");
+    if (buf.length < 1500) throw new Error("audio terlalu pendek");
     return buf;
   } finally {
     clearTimeout(timer);
   }
 }
 
-function synthStreamElements(voiceName: string, text: string) {
-  const url =
-    "https://api.streamelements.com/kappa/v2/speech?voice=" +
-    encodeURIComponent(voiceName) +
-    "&text=" +
-    encodeURIComponent(text.slice(0, 480));
-  return fetchBytes(url);
-}
-
-function synthGoogle(text: string, lang: string) {
-  const tl = lang === "en" ? "en" : "id";
-  const url =
-    "https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=" +
-    tl +
-    "&q=" +
-    encodeURIComponent(text.slice(0, 190));
-  return fetchBytes(url);
-}
-
-function synthEdgeLimited(o: { voiceId: string; text: string; rate: number; pitch: number }, ms = 9000) {
-  return Promise.race([
-    synthEdge(o),
-    new Promise<Uint8Array>((_, reject) => setTimeout(() => reject(new Error("edge timeout")), ms)),
-  ]);
-}
-
-const MALE_POLLY = new Set(["Polly.Andika", "Polly.Matthew", "Polly.Brian"]);
-
+/**
+ * Coba Edge dulu (suara dewasa sesuai gender). Google hanya dipakai sebagai
+ * cadangan terakhir — dan hanya bila pengguna tidak memaksa gender pria,
+ * karena suara Google Indonesia hanya wanita.
+ */
 async function synthAny(o: {
   voice: Voice;
   text: string;
   rate: number;
   pitch: number;
   lang: string;
+  allowNeutralFallback?: boolean;
 }): Promise<{ audio: Uint8Array; provider: string }> {
-  const tries: { name: string; run: () => Promise<Uint8Array> }[] = [
-    {
-      name: "edge",
-      run: () => synthEdgeLimited({ voiceId: o.voice.id, text: o.text, rate: o.rate, pitch: o.pitch }),
-    },
-    {
-      name: "streamelements",
-      run: () => synthStreamElements(SE_VOICE[o.voice.id] || "Polly.Andika", o.text),
-    },
-    { name: "google", run: () => synthGoogle(o.text, o.lang) },
-  ];
-
-  // suara wanita tidak boleh diganti suara pria oleh provider cadangan
-  const seVoice = SE_VOICE[o.voice.id] || "";
-  const usable = tries.filter(
-    (t) => !(t.name === "streamelements" && o.voice.gender === "female" && MALE_POLLY.has(seVoice)),
-  );
-
   const errors: string[] = [];
-  for (const t of usable) {
+  try {
+    const audio = await synthEdge({ voiceId: o.voice.id, text: o.text, rate: o.rate, pitch: o.pitch });
+    return { audio, provider: "edge" };
+  } catch (e) {
+    errors.push(`edge: ${String((e as Error)?.message || e)}`);
+  }
+
+  if (o.allowNeutralFallback) {
     try {
-      const audio = await t.run();
-      if (audio.length > 1000) return { audio, provider: t.name };
-      errors.push(`${t.name}: audio terlalu pendek`);
+      const audio = await synthGoogle(o.text, o.lang);
+      return { audio, provider: "google" };
     } catch (e) {
-      errors.push(`${t.name}: ${String((e as Error)?.message || e)}`);
+      errors.push(`google: ${String((e as Error)?.message || e)}`);
     }
   }
+
   throw new Error(errors.join(" | "));
 }
 
@@ -295,6 +403,34 @@ Deno.serve(async (req) => {
 
   if (req.method === "GET") {
     const url = new URL(req.url);
+
+    if (url.searchParams.get("debug")) {
+      const voice = chooseVoice(url.searchParams.get("voice") || undefined, "id", "auto");
+      const started = Date.now();
+      try {
+        const audio = await synthEdge({
+          voiceId: voice.id,
+          text: "Halo, ini uji suara pria dewasa.",
+          rate: 1,
+          pitch: 0,
+        });
+        return json({
+          ok: true,
+          provider: "edge",
+          voice: voice.id,
+          bytes: audio.length,
+          ms: Date.now() - started,
+        });
+      } catch (e) {
+        return json({
+          ok: false,
+          voice: voice.id,
+          error: String((e as Error)?.message || e),
+          ms: Date.now() - started,
+        });
+      }
+    }
+
     if (url.searchParams.get("probe")) {
       const voice = chooseVoice(url.searchParams.get("voice") || undefined, "id", "auto");
       try {
@@ -319,6 +455,7 @@ Deno.serve(async (req) => {
         return json({ ok: false, voice: voice.id, error: String((e as Error)?.message || e) }, 502);
       }
     }
+
     return json({ service: "tts-neural", voices: VOICES, format: "audio/mpeg" });
   }
 
@@ -343,7 +480,8 @@ Deno.serve(async (req) => {
       }))
     : [{ text, rate: Number(body.rate ?? 1), pitch: Number(body.pitch ?? 0) }];
 
-  const voice = chooseVoice(body.voice, String(body.lang || "id"), String(body.gender || "auto"));
+  const gender = String(body.gender || "auto");
+  const voice = chooseVoice(body.voice, String(body.lang || "id"), gender);
 
   try {
     const parts: Uint8Array[] = [];
@@ -356,6 +494,8 @@ Deno.serve(async (req) => {
         rate: Math.max(0.6, Math.min(1.6, seg.rate)),
         pitch: Math.max(-40, Math.min(40, seg.pitch)),
         lang: String(body.lang || "id"),
+        // jangan pernah mengganti permintaan pria dengan suara Google (wanita)
+        allowNeutralFallback: gender !== "male",
       });
       provider = r.provider;
       parts.push(r.audio);

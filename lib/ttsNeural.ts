@@ -132,6 +132,8 @@ export type NeuralCallbacks = {
   /** frasa yang sedang diucapkan (untuk lipsync) */
   onChunk?: (text: string, index: number, total: number) => void;
   onError?: (e: Error) => void;
+  /** info teknis: provider & suara yang benar-benar dipakai server */
+  onMeta?: (m: { provider: string; voice: string }) => void;
 };
 
 /**
@@ -182,6 +184,7 @@ export class NeuralNarrator {
 
     cbs.onStart?.();
     let i = 0;
+    let metaSent = false;
     let next: Promise<{ url: string } | null> | null = null;
 
     const fetchChunk = (idx: number) =>
@@ -194,6 +197,10 @@ export class NeuralNarrator {
       })
         .then((r) => {
           this.urls.push(r.url);
+          if (!metaSent) {
+            metaSent = true;
+            cbs.onMeta?.({ provider: r.provider || "?", voice: r.voice || "" });
+          }
           return { url: r.url };
         })
         .catch(() => null);

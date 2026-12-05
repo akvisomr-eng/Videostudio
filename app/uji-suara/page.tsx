@@ -1,59 +1,67 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { NEURAL_VOICES } from "@/lib/ttsNeural";
+import { NEURAL_VOICES, NeuralNarrator, neuralStatus } from "@/lib/ttsNeural";
 
-/** Halaman uji: dengarkan langsung suara pria & wanita dewasa. */
+const SAMPLE_ID =
+  "Halo, selamat pagi. Saya Ardi, dan ini adalah uji suara pria dewasa untuk presentasi Anda. Pertumbuhan usaha mencapai dua puluh empat persen pada kuartal terakhir.";
+
+/**
+ * Halaman uji: memutar suara neural LANGSUNG dari browser pengguna
+ * (tidak lewat server aplikasi), supaya hasilnya persis seperti di Studio.
+ */
 export default function UjiSuaraPage() {
   const [voice, setVoice] = useState("id-ID-ArdiNeural");
-  const [status, setStatus] = useState<string>("");
+  const [status, setStatus] = useState("");
+  const [ready, setReady] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
-  const audioRef = useRef<HTMLAudioElement | null>(null);
-  const urlRef = useRef<string | null>(null);
+  const narrator = useRef<NeuralNarrator | null>(null);
 
   useEffect(() => {
-    return () => {
-      if (urlRef.current) URL.revokeObjectURL(urlRef.current);
-      audioRef.current?.pause();
-    };
+    neuralStatus(true).then(setReady);
+    return () => narrator.current?.cancel();
   }, []);
 
   async function play(v: string) {
+    const meta = NEURAL_VOICES.find((x) => x.id === v);
+    if (!meta) return;
     setBusy(true);
     setStatus("Menghubungi layanan suara…");
-    try {
-      const res = await fetch(
-        `/api/tts-probe?voice=${encodeURIComponent(v)}&t=${Date.now()}`
-      );
-      if (!res.ok) {
-        const t = await res.text();
-        setStatus(`Gagal: ${t.slice(0, 300)}`);
-        return;
-      }
-      const blob = await res.blob();
-      if (urlRef.current) URL.revokeObjectURL(urlRef.current);
-      const url = URL.createObjectURL(blob);
-      urlRef.current = url;
-      const el = audioRef.current || new Audio();
-      audioRef.current = el;
-      el.onerror = () => setStatus("Audio tidak dapat diputar.");
-      el.onended = () => setStatus("Selesai.");
-      el.src = url;
-      await el.play();
-      setStatus(`Memutar ${v} — ${Math.round(blob.size / 1024)} KB`);
-    } catch (e: any) {
-      setStatus(`Gagal: ${String(e?.message || e)}`);
-    } finally {
-      setBusy(false);
-    }
+    narrator.current?.cancel();
+    const n = new NeuralNarrator({
+      voice: v,
+      lang: meta.lang.startsWith("en") ? "en" : "id",
+      gender: meta.gender,
+      rate: 1,
+    });
+    narrator.current = n;
+    await n.speak(SAMPLE_ID, {
+      onMeta: (m) => setStatus(`Memutar ${meta.name} · provider: ${m.provider} · suara: ${m.voice}`),
+      onEnd: () => {
+        setBusy(false);
+        setStatus((s) => `${s} — selesai memutar.`);
+      },
+      onError: (e) => {
+        setBusy(false);
+        setReady(false);
+        setStatus(`Gagal: ${e.message}`);
+      },
+    });
   }
 
   return (
     <main className="mx-auto max-w-xl px-5 py-10 text-slate-200">
       <h1 className="text-xl font-semibold">Uji Suara Neural</h1>
       <p className="mt-1 text-sm text-slate-400">
-        Pilih suara lalu tekan Putar. Pria dan wanita memakai pembicara yang benar-benar berbeda
-        (dewasa), bukan perubahan nada.
+        Pilih suara lalu tekan Putar. Ardi = pria dewasa Indonesia, Gadis = wanita dewasa Indonesia.
+        Keduanya pembicara berbeda, bukan sekadar nada diturunkan.
+      </p>
+
+      <p className="mt-3 text-xs">
+        Status layanan:{" "}
+        <span className={ready === false ? "text-amber-300" : ready ? "text-emerald-300" : "text-slate-400"}>
+          {ready === null ? "memeriksa…" : ready ? "siap" : "tidak merespons"}
+        </span>
       </p>
 
       <div className="mt-6 space-y-3">
@@ -73,15 +81,10 @@ export default function UjiSuaraPage() {
           disabled={busy}
           className="w-full rounded-lg bg-brand-500 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
         >
-          {busy ? "Memuat…" : "Putar"}
+          {busy ? "Memutar…" : "Putar"}
         </button>
-        <p className="min-h-6 text-xs text-slate-400">{status}</p>
+        <p className="min-h-6 text-xs leading-relaxed text-slate-400">{status}</p>
       </div>
-
-      <p className="mt-8 text-xs leading-relaxed text-slate-500">
-        Jika muncul pesan gagal, kirimkan teksnya — itu menunjukkan provider mana yang menolak
-        permintaan (edge / streamelements / google).
-      </p>
     </main>
   );
 }

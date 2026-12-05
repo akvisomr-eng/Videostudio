@@ -1005,6 +1005,15 @@ function StudioInner() {
       setTalking(true);
       toast.push(`Suara: ${nv.name} — ${nv.tone}`, "ok");
       n.speak(sample, {
+        onMeta: (m) => {
+          if (m.provider === "google") {
+            // Google Indonesia hanya punya suara wanita — jangan diamkan
+            toast.push(
+              "Layanan suara utama sedang tidak tersedia; audio darurat ini bukan suara pria.",
+              "err"
+            );
+          }
+        },
         onChunk: (chunk) => {
           setLipText(chunk);
           setLipStart(performance.now() / 1000);
