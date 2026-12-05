@@ -1,5 +1,5 @@
 import { AVATAR_PRESETS, drawAvatar, rgba, shade, type AvatarState } from "./avatar";
-import { customAvatarURL, getPixarAvatar, isPixarAvatar, isCustomAvatar } from "./pixar";
+import { customAvatarURL, getPixarAvatar, isPixarAvatar, isCustomAvatar, openMouthFile } from "./pixar";
 import { PRESET_LANDMARKS } from "./face";
 import { drawPortrait } from "./portrait";
 import { makeFaceFrame } from "./facefx";
@@ -910,6 +910,8 @@ export class SlideRenderer {
           : null;
       const src = pixar ? pixar.file : localURL || customAvatarURL(o.avatar?.preset)!;
       const img = this.getImage(src);
+      const openSrc = pixar ? openMouthFile(pixar.id) : null;
+      const openImg = openSrc ? this.getImage(openSrc) : null;
       if (img && img.complete && img.naturalWidth) {
         const lm = o.avatar?.landmarks || (pixar ? PRESET_LANDMARKS[pixar.id] : undefined);
         const tt = st.t || o.time || 0;
@@ -927,6 +929,10 @@ export class SlideRenderer {
           t: tt,
           talking: !!st.talking,
           speak: speakLevel,
+          words: (st as any).words,
+          wordStart: (st as any).wordStart,
+          rate: (st as any).rate,
+          openImage: openImg && (openImg as HTMLImageElement).complete ? (openImg as HTMLImageElement) : null,
           accent: o.theme.accent,
           background: pixar?.bg,
           stage: true,

@@ -81,3 +81,17 @@ belum ada, foto tetap diolah menjadi portrait ilustratif langsung di perangkat.
 - Suara selalu dicocokkan dengan bahasa narasi. Jika perangkat belum punya paket suara Indonesia,
   aplikasi memberi peringatan dan memakai suara Melayu terdekat (bukan suara Inggris).
 - Gender suara mengikuti avatar; bisa diganti manual di panel **Suara**.
+
+## Animasi wajah avatar portrait
+Avatar portrait memakai **mouth-swap**: setiap karakter punya dua render — mulut tertutup
+(`<id>.png`) dan mulut terbuka (`<id>-open.png`). Saat narasi berjalan, area mulut
+disilangkan mengikuti suku kata yang benar-benar diucapkan.
+
+- **Lipsync per suku kata** (`lib/viseme.ts`): teks dinormalisasi → dipecah per suku kata →
+  setiap vokal/konsonan memberi bentuk mulut (lebar, bulat, bukaan). Contoh: `ma` menutup bibir,
+  `o` membulat, `a` melebar. Jumlah buka-tutup mulut sepadan dengan jumlah suku kata.
+- **Gerak kepala** memakai noise berlapis (bukan sinus berulang) dengan amplitudo kecil
+  (±1° miring, ±1 px ayun) supaya terasa seperti orang duduk, bukan animasi kartun.
+- **Kedipan** memakai interval acak 2–6 detik dengan sesekali kedip ganda.
+- Untuk avatar hasil generator foto, sistem otomatis membuat render mulut-terbuka
+  lewat edge function `avatar-studio`, sehingga perilakunya sama.

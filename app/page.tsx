@@ -21,10 +21,9 @@ import {
   Wand2,
 } from "lucide-react";
 import { useEffect, useState } from "react";
-import { AvatarStage } from "@/components/AvatarStage";
+
 import { PortraitAvatar } from "@/components/PortraitAvatar";
 import { PIXAR_AVATARS, PIXAR_PREFIX } from "@/lib/pixar";
-import { AVATAR_PRESETS } from "@/lib/avatar";
 import { supabaseBrowser } from "@/lib/supabase/client";
 
 const FEATURES = [
@@ -40,8 +39,8 @@ const FEATURES = [
   },
   {
     icon: Users,
-    title: "Avatar ilustrasi bergerak",
-    desc: "Avatar 2D bergaya ilustrasi yang berkedip, menoleh, dan menggerakkan mulut sesuai narasi.",
+    title: "Avatar 3D dari foto",
+    desc: "Portrait 3D siap pakai atau dibuat dari foto Anda — berkedip, mengangguk, dan lipsync alami.",
   },
   {
     icon: Mic,
@@ -72,7 +71,7 @@ const FEATURES = [
 
 const FLOW = [
   { n: "01", t: "Unggah bahan", d: "PDF laporan, gambar, atau tautan artikel." },
-  { n: "02", t: "Pilih avatar", d: "Ilustrasi karakter + ekspresi + tema warna." },
+  { n: "02", t: "Pilih avatar", d: "Portrait 3D siap pakai atau dari foto Anda, plus tema warna." },
   { n: "03", t: "Tinjau slide", d: "Sunting judul, poin, durasi, dan narasi." },
   { n: "04", t: "Rekam & bagikan", d: "Unduh video/PDF/PPTX atau bagikan tautan." },
 ];
@@ -108,8 +107,7 @@ export default function LandingPage() {
         <nav className="hidden items-center gap-7 text-sm text-slate-400 md:flex">
           <a href="#fitur" className="transition hover:text-white">Fitur</a>
           <a href="#alur" className="transition hover:text-white">Cara Kerja</a>
-          <a href="#avatar" className="transition hover:text-white">Avatar</a>
-          <a href="#avatar-3d" className="transition hover:text-white">Avatar 3D</a>
+          <a href="#avatar" className="transition hover:text-white">Avatar 3D</a>
           <Link href="/panduan" className="transition hover:text-white">Panduan</Link>
         </nav>
         <div className="flex items-center gap-2">
@@ -141,7 +139,7 @@ export default function LandingPage() {
             <span className="bg-gradient-to-r from-brand-300 via-brand-400 to-accent-400 bg-clip-text text-transparent">
               presentasi video
             </span>{" "}
-            dengan avatar ilustrasi bergerak.
+            dengan avatar 3D yang berbicara mengikuti narasi.
           </h1>
           <p className="mt-5 max-w-xl text-[15px] leading-relaxed text-slate-400">
             Unggah PDF, gambar, atau tautan. Videostudio menyusun slide, menulis narasi, menampilkan avatar
@@ -175,7 +173,11 @@ export default function LandingPage() {
             <div className="relative overflow-hidden rounded-2xl border border-white/8 bg-ink-950">
               <div className="absolute inset-0 bg-[radial-gradient(circle_at_20%_10%,rgba(18,207,144,.18),transparent_55%)]" />
               <div className="relative flex items-center gap-4 p-5">
-                <AvatarStage size={158} preset="narrator" talking />
+                <PortraitAvatar
+                  avatar={{ preset: PIXAR_PREFIX + "dosen", illustration: false, expression: "warm" }}
+                  size={158}
+                  talking
+                />
                 <div className="min-w-0">
                   <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-brand-300">Laporan Triwulan</p>
                   <h3 className="mt-1.5 text-lg font-bold leading-tight text-white">
@@ -208,12 +210,19 @@ export default function LandingPage() {
               </div>
             </div>
             <div className="mt-3 grid grid-cols-3 gap-2">
-              {["narrator", "presenter", "analyst"].map((k) => (
-                <div key={k} className="flex items-center gap-2 rounded-xl border border-white/8 bg-white/[0.02] p-2">
-                  <AvatarStage size={38} preset={k} bust ring={false} />
+              {PIXAR_AVATARS.slice(0, 3).map((a) => (
+                <div key={a.id} className="flex items-center gap-2 rounded-xl border border-white/8 bg-white/[0.02] p-2">
+                  <PortraitAvatar
+                    avatar={{ preset: PIXAR_PREFIX + a.id, illustration: false, expression: "warm" }}
+                    size={38}
+                    round
+                    showWave={false}
+                    stage={false}
+                    paused
+                  />
                   <div className="min-w-0">
-                    <p className="truncate text-[11px] font-semibold text-slate-200">{AVATAR_PRESETS[k].name.split(" — ")[0]}</p>
-                    <p className="truncate text-[9px] text-slate-500">{AVATAR_PRESETS[k].name.split(" — ")[1]}</p>
+                    <p className="truncate text-[11px] font-semibold text-slate-200">{a.name}</p>
+                    <p className="truncate text-[9px] text-slate-500">{a.role}</p>
                   </div>
                 </div>
               ))}
@@ -285,47 +294,8 @@ export default function LandingPage() {
         </div>
       </section>
 
-      {/* AVATAR */}
-      <section id="avatar" className="relative z-10 mx-auto max-w-7xl px-6 py-16">
-        <div className="grid items-center gap-10 lg:grid-cols-[.9fr_1.1fr]">
-          <div>
-            <p className="chip mb-4">Avatar ilustrasi bergerak</p>
-            <h2 className="font-display text-3xl font-extrabold tracking-tight text-white sm:text-4xl">
-              Bukan wajah palsu. Ilustrasi yang hidup.
-            </h2>
-            <p className="mt-4 text-sm leading-relaxed text-slate-400">
-              Pilih gaya <span className="text-brand-300">ilustrasi bergerak</span> atau portrait 3D stylized — bahkan
-              dari foto Anda sendiri. Semua avatar berkedip, mengangguk, dan menggerakkan mulut mengikuti irama
-              narasi yang sedang diucapkan.
-            </p>
-            <ul className="mt-6 space-y-2.5 text-sm text-slate-300">
-              {[
-                "6 karakter portrait 3D siap pakai + avatar dari foto Anda",
-                "Lipsync mengikuti irama narasi per kalimat",
-                "Ekspresi: hangat, ramah, fokus, formal",
-                "Bisa diganti ke mesin avatar lain tanpa mengubah alur kerja",
-              ].map((t) => (
-                <li key={t} className="flex items-start gap-2.5">
-                  <BadgeCheck size={16} className="mt-0.5 shrink-0 text-brand-400" />
-                  <span className="text-slate-400">{t}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-            {Object.values(AVATAR_PRESETS).map((p) => (
-              <div key={p.key} className="card card-hover flex flex-col items-center p-4 text-center">
-                <AvatarStage size={104} preset={p.key} bust ring={false} accent={p.palette.accent} />
-                <p className="mt-1 text-[11px] font-semibold text-white">{p.name.split(" — ")[0]}</p>
-                <p className="text-[9px] uppercase tracking-wider text-slate-500">{p.name.split(" — ")[1]}</p>
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
-
       {/* AVATAR 3D PIXAR */}
-      <section id="avatar-3d" className="relative z-10 mx-auto max-w-7xl px-6 pb-16">
+      <section id="avatar" className="relative z-10 mx-auto max-w-7xl px-6 pb-16">
         <div className="card overflow-hidden p-8">
           <div className="grid items-center gap-8 lg:grid-cols-[.85fr_1.15fr]">
             <div>

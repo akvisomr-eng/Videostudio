@@ -96,6 +96,14 @@ export const PIXAR_AVATARS: PixarAvatar[] = [
 ];
 
 export const PIXAR_PREFIX = "pixar:";
+
+/** Gambar render "mulut terbuka" untuk mouth-swap lipsync. */
+export function openMouthFile(presetOrId?: string | null) {
+  if (!presetOrId) return null;
+  const id = presetOrId.startsWith("pixar:") ? presetOrId.slice(6) : presetOrId;
+  const avatar = PIXAR_AVATARS.find((a) => a.id === id);
+  return avatar ? `/avatars/${avatar.id}-open.png` : null;
+}
 export const CUSTOM_PREFIX = "custom:";
 
 /** preset untuk avatar hasil generator foto pengguna: custom:<id> */

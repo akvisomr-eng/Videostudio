@@ -26,13 +26,25 @@ export type FaceLandmarks = {
   /** batas atas kepala (rambut/hijab) dan dagu, 0..1 tinggi gambar */
   headTop?: number;
   headBottom?: number;
+  /**
+   * lebar wajah (0..1 gambar). Dipakai untuk membatasi area warp mulut agar
+   * tidak menyapu seluruh wajah. Bila kosong dihitung dari jarak mata.
+   */
+  faceW?: number;
 };
+
+/** Lebar wajah perkiraan: jarak antar mata ± 0,42 × lebar wajah. */
+export function faceWidthOf(lm: FaceLandmarks) {
+  if (lm.faceW && lm.faceW > 0.05) return lm.faceW;
+  const eyeDist = Math.abs(lm.eyeRX - lm.eyeLX);
+  return Math.max(0.2, eyeDist * 2.35);
+}
 
 export const DEFAULT_LANDMARKS: FaceLandmarks = {
   mouthX: 0.5,
   mouthY: 0.46,
-  mouthW: 0.07,
-  mouthH: 0.024,
+  mouthW: 0.3,
+  mouthH: 0.028,
   eyeLX: 0.42,
   eyeRX: 0.58,
   eyeY: 0.34,
@@ -40,14 +52,15 @@ export const DEFAULT_LANDMARKS: FaceLandmarks = {
   crop: 1,
 };
 
-/** Titik wajah hasil kalibrasi (diukur per potret, ruang 0..1 gambar). */
+/** Titik wajah hasil pengukuran per potret (ruang 0..1 gambar). */
 export const PRESET_LANDMARKS: Record<string, FaceLandmarks> = {
-  "guru-tk": { mouthX: 0.5, mouthY: 0.456, mouthW: 0.072, mouthH: 0.026, eyeLX: 0.393, eyeRX: 0.612, eyeY: 0.343, eyeW: 0.048, crop: 1, headTop: 0.05, headBottom: 0.52 },
-  eksekutif: { mouthX: 0.504, mouthY: 0.302, mouthW: 0.082, mouthH: 0.026, eyeLX: 0.418, eyeRX: 0.589, eyeY: 0.245, eyeW: 0.046, crop: 0, headTop: 0.06, headBottom: 0.365 },
-  analis: { mouthX: 0.5, mouthY: 0.49, mouthW: 0.064, mouthH: 0.024, eyeLX: 0.418, eyeRX: 0.617, eyeY: 0.365, eyeW: 0.049, crop: 1, headTop: 0.1, headBottom: 0.55 },
-  presenter: { mouthX: 0.495, mouthY: 0.39, mouthW: 0.1, mouthH: 0.05, eyeLX: 0.443, eyeRX: 0.604, eyeY: 0.325, eyeW: 0.05, crop: 0, headTop: 0.155, headBottom: 0.475 },
-  dokter: { mouthX: 0.5, mouthY: 0.44, mouthW: 0.056, mouthH: 0.022, eyeLX: 0.428, eyeRX: 0.575, eyeY: 0.315, eyeW: 0.047, crop: 0, headTop: 0.13, headBottom: 0.478 },
-  dosen: { mouthX: 0.5, mouthY: 0.325, mouthW: 0.075, mouthH: 0.024, eyeLX: 0.425, eyeRX: 0.575, eyeY: 0.283, eyeW: 0.05, crop: 0, headTop: 0.125, headBottom: 0.388 },
+  // mouthW = lebar bibir penuh, mouthH = tebal bibir; mouthY = garis bibir
+  "guru-tk": { mouthX: 0.5, mouthY: 0.475, mouthW: 0.397, mouthH: 0.03, eyeLX: 0.393, eyeRX: 0.612, eyeY: 0.343, eyeW: 0.048, crop: 1, headTop: 0.05, headBottom: 0.52 },
+  eksekutif: { mouthX: 0.51, mouthY: 0.293, mouthW: 0.31, mouthH: 0.028, eyeLX: 0.418, eyeRX: 0.589, eyeY: 0.245, eyeW: 0.046, crop: 0, headTop: 0.06, headBottom: 0.365 },
+  analis: { mouthX: 0.512, mouthY: 0.471, mouthW: 0.3, mouthH: 0.028, eyeLX: 0.418, eyeRX: 0.617, eyeY: 0.365, eyeW: 0.049, crop: 1, headTop: 0.1, headBottom: 0.55 },
+  presenter: { mouthX: 0.515, mouthY: 0.398, mouthW: 0.27, mouthH: 0.05, eyeLX: 0.443, eyeRX: 0.604, eyeY: 0.325, eyeW: 0.05, crop: 0, headTop: 0.155, headBottom: 0.475 },
+  dokter: { mouthX: 0.512, mouthY: 0.397, mouthW: 0.28, mouthH: 0.026, eyeLX: 0.428, eyeRX: 0.575, eyeY: 0.315, eyeW: 0.047, crop: 0, headTop: 0.13, headBottom: 0.478 },
+  dosen: { mouthX: 0.5, mouthY: 0.368, mouthW: 0.395, mouthH: 0.028, eyeLX: 0.425, eyeRX: 0.575, eyeY: 0.283, eyeW: 0.05, crop: 0, headTop: 0.125, headBottom: 0.388 },
 };
 
 /* ------------------------------------------------------------------ */

@@ -53,6 +53,8 @@ export function autoplay(canvas: HTMLCanvasElement, opts: AutoplayOpts, cbs: Aut
   let pausedElapsed = 0; // waktu berjalan per slide saat dijeda
   let slideDuration = 0;
   let currentNarration = "";
+  let spokenText = "";
+  let spokenStart = 0;
   let speechDone = false;
   let spokenElapsed = 0;
   let lastTick = performance.now();
@@ -74,6 +76,8 @@ export function autoplay(canvas: HTMLCanvasElement, opts: AutoplayOpts, cbs: Aut
     cbs.onNarration?.(currentNarration, i);
 
     // durasi: cukup untuk narasi + jeda, minimal sesuai durasi slide
+    spokenText = "";
+    spokenStart = performance.now() / 1000;
     const speechSec = speechDuration(normalizeForSpeech(currentNarration, lang));
     const minDur = Number(opts.slides[i].duration_sec || 12);
     slideDuration = Math.max(minDur, speechSec + 1.2) * 1000;
@@ -81,8 +85,14 @@ export function autoplay(canvas: HTMLCanvasElement, opts: AutoplayOpts, cbs: Aut
     if (useVoice && currentNarration) {
       narrator.speak(currentNarration, {
         onStart: () => cbs.onTalking?.(true),
+        onChunk: (chunk) => {
+          // lipsync mengikuti frasa yang benar-benar sedang diucapkan
+          spokenText = chunk;
+          spokenStart = performance.now() / 1000;
+        },
         onEnd: () => {
           speechDone = true;
+          spokenText = "";
           cbs.onTalking?.(false);
         },
       });
@@ -127,11 +137,22 @@ export function autoplay(canvas: HTMLCanvasElement, opts: AutoplayOpts, cbs: Aut
     const progress = Math.min(1, elapsedNow / Math.max(1, slideDuration));
     if (canvas.height !== drawH) canvas.height = drawH;
 
+    const talking = !speechDone || paused;
+    // tanpa suara (mode bisu), timer tetap perlu menggerakkan mulut
+    if (!useVoice && currentNarration && !spokenText) {
+      spokenText = currentNarration;
+      spokenStart = slideStart / 1000;
+    }
+    // teks lip-sync: pakai frasa aktif, atau narasi penuh bila belum ada chunk
+    const lipsyncText = spokenText || (talking ? currentNarration : "");
     const state = {
-      ...animateState(globalT, { talking: useVoice ? !speechDone : true }),
+      ...animateState(globalT, { talking }),
       expression: opts.avatar?.expression || "warm",
-      talking: !speechDone || paused,
+      talking: talking && !paused,
       energy: 0.6,
+      words: lipsyncText,
+      wordStart: spokenStart,
+      rate: (opts.settings as any)?.voiceRate ?? 1,
     };
 
     renderer.drawSlide(
@@ -183,8 +204,13 @@ export function autoplay(canvas: HTMLCanvasElement, opts: AutoplayOpts, cbs: Aut
         if (useVoice && text) {
           narrator.speak(text, {
             onStart: () => cbs.onTalking?.(true),
+            onChunk: (chunk) => {
+              spokenText = chunk;
+              spokenStart = performance.now() / 1000;
+            },
             onEnd: () => {
               speechDone = true;
+              spokenText = "";
               cbs.onTalking?.(false);
             },
           });

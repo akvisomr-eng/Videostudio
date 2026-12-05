@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { drawPortrait } from "@/lib/portrait";
-import { customAvatarURL, getPixarAvatar, isCustomAvatar, isPixarAvatar } from "@/lib/pixar";
+import { customAvatarURL, getPixarAvatar, isCustomAvatar, isPixarAvatar, openMouthFile } from "@/lib/pixar";
 import { getLocalCustom } from "@/lib/avatarGen";
 import { PRESET_LANDMARKS, type FaceLandmarks } from "@/lib/face";
 import type { AvatarConfig } from "@/lib/types";
@@ -18,6 +18,11 @@ type Props = {
   showWave?: boolean;
   /** 0..1 amplitudo bicara */
   speak?: number;
+  /** frasa yang sedang diucapkan (lipsync per suku kata) */
+  words?: string;
+  /** detik saat frasa mulai diucapkan (performance.now()/1000) */
+  wordStart?: number;
+  rate?: number;
   className?: string;
   background?: string;
   paused?: boolean;
@@ -36,6 +41,9 @@ export function PortraitAvatar({
   round = true,
   showWave = true,
   speak,
+  words,
+  wordStart,
+  rate,
   className,
   background,
   paused = false,
@@ -45,12 +53,19 @@ export function PortraitAvatar({
   const start = useRef(performance.now());
   const talkRef = useRef(talking);
   const speakRef = useRef(speak);
+  const wordsRef = useRef(words);
+  const wordStartRef = useRef(wordStart);
+  const rateRef = useRef(rate);
   const imgRef = useRef<HTMLImageElement | null>(null);
+  const openRef = useRef<HTMLImageElement | null>(null);
   const [ready, setReady] = useState(false);
   const [error, setError] = useState(false);
 
   talkRef.current = talking;
   speakRef.current = speak;
+  wordsRef.current = words;
+  wordStartRef.current = wordStart;
+  rateRef.current = rate;
 
   const preset = avatar?.preset || "";
   const customId = isCustomAvatar(preset) ? preset.replace("custom:", "") : "";
@@ -76,6 +91,16 @@ export function PortraitAvatar({
       if (!alive) return;
       imgRef.current = img;
       setReady(true);
+      // muat render mulut terbuka untuk mouth-swap
+      const openSrc = isPixarAvatar(preset) ? openMouthFile(preset) : null;
+      if (openSrc) {
+        const o = new Image();
+        o.crossOrigin = "anonymous";
+        o.onload = () => {
+          if (alive) openRef.current = o;
+        };
+        o.src = openSrc;
+      }
     };
     img.onerror = () => alive && setError(true);
     img.src = src;
@@ -106,6 +131,10 @@ export function PortraitAvatar({
         t,
         talking: talkRef.current,
         speak: speakRef.current,
+        openImage: openRef.current,
+        words: wordsRef.current,
+        wordStart: wordStartRef.current,
+        rate: rateRef.current,
         accent: ringColor,
         background: bgColor,
         stage,

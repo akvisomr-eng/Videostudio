@@ -17,6 +17,7 @@ import {
   sampleSkinColor,
   type MouthSkin,
 } from "./facefx";
+import { drawMouthSwap } from "./mouthswap";
 
 export type PortraitDrawOptions = {
   img: HTMLImageElement;
@@ -28,6 +29,14 @@ export type PortraitDrawOptions = {
   talking?: boolean;
   /** 0..1 amplitudo bicara (menimpa animasi prosedural) */
   speak?: number;
+  /** frasa yang sedang diucapkan (lipsync per suku kata) */
+  words?: string;
+  /** waktu mulai frasa (detik pada jam animasi) */
+  wordStart?: number;
+  /** kecepatan bicara relatif */
+  rate?: number;
+  /** render mulut terbuka (mouth-swap) */
+  openImage?: HTMLImageElement | null;
   accent?: string;
   background?: string;
   /** gambar piringan latar & cincin */
@@ -107,10 +116,18 @@ export function drawPortrait(ctx: CanvasRenderingContext2D, o: PortraitDrawOptio
   const lm = o.landmarks || DEFAULT_LANDMARKS;
   const seed = 1.1 + ((lm.eyeY * 13.7) % 1.9);
 
-  const frame = makeFaceFrame(t, { talking: !!o.talking, speak: o.speak, seed });
+  const frame = makeFaceFrame(t, {
+    talking: !!o.talking,
+    speak: o.speak,
+    seed,
+    words: o.words,
+    wordStart: o.wordStart,
+    rate: o.rate,
+  });
   const iw = img.naturalWidth || img.width || 1024;
   const ih = img.naturalHeight || img.height || 1536;
   const colors = colorsFor(img, lm);
+  const openImg = o.openImage || null;
 
   ctx.save();
 
@@ -119,7 +136,7 @@ export function drawPortrait(ctx: CanvasRenderingContext2D, o: PortraitDrawOptio
     const cx = x + size / 2;
     const cy = y + size / 2;
     const plate = ctx.createRadialGradient(cx, cy, size * 0.05, cx, cy, size * 0.6);
-    plate.addColorStop(0, hexA(bg, 0.5 + Math.sin(t * 0.9) * 0.06));
+    plate.addColorStop(0, hexA(bg, 0.5));
     plate.addColorStop(0.7, hexA(bg, 0.2));
     plate.addColorStop(1, hexA(bg, 0));
     ctx.fillStyle = plate;
@@ -129,7 +146,7 @@ export function drawPortrait(ctx: CanvasRenderingContext2D, o: PortraitDrawOptio
 
     ctx.save();
     ctx.translate(cx, cy);
-    ctx.rotate(t * 0.16);
+    ctx.rotate(t * 0.05);
     ctx.strokeStyle = hexA(accent, 0.26);
     ctx.lineWidth = Math.max(1, size * 0.006);
     ctx.setLineDash([size * 0.02, size * 0.03]);
@@ -142,7 +159,8 @@ export function drawPortrait(ctx: CanvasRenderingContext2D, o: PortraitDrawOptio
   // ---------- potret ----------
   // kepala selalu utuh: skala dihitung dari tinggi kepala, bukan dari lebar
   const headTop = lm.headTop ?? 0.06;
-  const breathe = Math.sin(t * 1.5) * 0.01;
+  // skala gambar konstan: gerak hanya dari transform kepala (tidak "berdenyut")
+  const breathe = 0;
   // isi seluruh kanvas: lebar penuh, tinggi mengikuti rasio gambar
   let dw = size * (1 + breathe);
   let dh = dw * (ih / iw);
@@ -179,8 +197,24 @@ export function drawPortrait(ctx: CanvasRenderingContext2D, o: PortraitDrawOptio
   if (frame.blink > 0.02) {
     patchBlink(ctx, img, lm, frame.blink, colors.skin);
   }
-  if (frame.speak > 0.03) {
-    patchMouth(ctx, img, lm, frame, colors.mouth);
+  if (frame.speak > 0.02) {
+    if (openImg) {
+      // mouth-swap: pakai render mulut terbuka asli (paling natural)
+      drawMouthSwap(ctx, {
+        base: img,
+        open: openImg,
+        landmarks: lm,
+        amount: frame.speak,
+        srcW: iw,
+        srcH: ih,
+        dx,
+        dy,
+        dw,
+        dh,
+      });
+    } else {
+      patchMouth(ctx, img, lm, frame, colors.mouth);
+    }
   }
   ctx.restore();
 

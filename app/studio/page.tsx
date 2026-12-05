@@ -175,6 +175,8 @@ function StudioInner() {
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
   const [testingVoice, setTestingVoice] = useState(false);
+  const [lipText, setLipText] = useState("");
+  const [lipStart, setLipStart] = useState(0);
   // generator avatar dari foto
   const [photoBusy, setPhotoBusy] = useState<string | null>(null);
   const [genReady, setGenReady] = useState<boolean | null>(null);
@@ -903,9 +905,14 @@ function StudioInner() {
         ? "Halo, saya akan membawakan presentasi Anda hari ini. Pertumbuhan mencapai dua puluh empat persen."
         : "Hello, I will be presenting for you today. Growth reached twenty four percent.",
       {
+        onChunk: (chunk) => {
+          setLipText(chunk);
+          setLipStart(performance.now() / 1000);
+        },
         onEnd: () => {
           setTestingVoice(false);
           setTalking(false);
+          setLipText("");
         },
       }
     );
@@ -1260,7 +1267,15 @@ function StudioInner() {
                   <p className="mb-2 text-[11px] font-semibold text-slate-300">Pratinjau langsung</p>
                   <div className="flex justify-center">
                     {isPortraitAvatar(avatar.preset) ? (
-                      <PortraitAvatar size={168} avatar={avatar} talking={talking || playing} accent={theme.accent} />
+                      <PortraitAvatar
+                        size={168}
+                        avatar={avatar}
+                        talking={talking || playing}
+                        accent={theme.accent}
+                        words={lipText || undefined}
+                        wordStart={lipStart}
+                        rate={settings.voiceRate ?? 1}
+                      />
                     ) : (
                       <AvatarAny
                         size={168}
@@ -1272,7 +1287,9 @@ function StudioInner() {
                   </div>
                   <div className="mt-2 flex items-center justify-between rounded-lg bg-ink-950/60 px-3 py-2">
                     <span className="text-[10px] text-slate-500">Gaya</span>
-                    <span className="text-[10px] font-semibold text-brand-300">Ilustrasi bergerak</span>
+                    <span className="text-[10px] font-semibold text-brand-300">
+                      {isPortraitAvatar(avatar.preset) ? "Portrait 3D" : "Ilustrasi bergerak"}
+                    </span>
                   </div>
                   <p className="mt-2 text-center text-[10px] leading-relaxed text-slate-500">
                     {AVATAR_PRESETS[avatar.preset]?.tagline}
