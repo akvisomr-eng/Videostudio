@@ -62,3 +62,22 @@ Baris dengan format `nilai | label` otomatis menjadi kartu KPI pada layout Stati
 ## Penyimpanan
 - **Login**: proyek, sumber, slide, dan hasil rekaman disimpan di Supabase (RLS per akun).
 - **Mode demo** (`/studio?demo=1`): data disimpan di localStorage perangkat.
+
+## Avatar dari foto
+1. Buka tab **Foto→Avatar** di Studio.
+2. Isi profesi (mis. *guru TK*), nama tampil, warna latar, dan gender suara.
+3. Unggah foto setengah badan dengan wajah terlihat jelas.
+4. Periksa hasil, lalu tekan **Simpan & pakai**.
+
+Avatar hasil generator tetap berkedip, menggerakkan kepala, dan lipsync seperti template bawaan.
+Generator berjalan lewat Supabase Edge Function `avatar-studio` yang memegang kredensial penyedia
+gambar; tambahkan secret `GEMINI_API_KEY` pada project Supabase untuk mengaktifkannya. Bila secret
+belum ada, foto tetap diolah menjadi portrait ilustratif langsung di perangkat.
+
+## Suara narasi
+- Teks dinormalisasi dulu (simbol, singkatan, angka) sebelum diucapkan.
+- Narasi dipecah per frasa; koma dan titik menjadi jeda, kalimat tanya naik di akhir, angka
+  dan kata kunci diberi penekanan — supaya terdengar seperti pembicara manusia, bukan TTS datar.
+- Suara selalu dicocokkan dengan bahasa narasi. Jika perangkat belum punya paket suara Indonesia,
+  aplikasi memberi peringatan dan memakai suara Melayu terdekat (bukan suara Inggris).
+- Gender suara mengikuti avatar; bisa diganti manual di panel **Suara**.

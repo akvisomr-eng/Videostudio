@@ -197,6 +197,10 @@ export type RecordOptions = {
   onSlide?: (i: number) => void;
   onDone?: (blob: Blob, ext: string) => void;
   onError?: (e: Error) => void;
+  /** tampilkan avatar (default true) */
+  showAvatar?: boolean;
+  /** animasi wajah saat merekam (default true) */
+  animate?: boolean;
 };
 
 /**
@@ -275,13 +279,15 @@ export async function recordPresentation(opts: RecordOptions) {
       ctx,
       opts.slides[slideIdx],
       {
+        // ekspor PDF/PPTX = gambar diam, jadi ekspresi netral (mulut tertutup)
+        showAvatar: opts.showAvatar !== false,
         theme: opts.theme,
         avatar: opts.avatar,
         settings: opts.settings,
         time: gt,
         progress: p,
         state: {
-          ...animateState(gt, { talking: true }),
+          ...animateState(gt, { talking: opts.animate !== false }),
           energy: 0.6,
           expression: opts.avatar.expression || "warm",
         } as any,

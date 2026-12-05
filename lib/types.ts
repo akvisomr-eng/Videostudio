@@ -14,6 +14,22 @@ export type AvatarConfig = {
   outfit?: string;
   skin?: string;
   name?: string;
+  /** hasil kalibrasi wajah untuk avatar portrait (lipsync & kedip) */
+  landmarks?: {
+    mouthX: number;
+    mouthY: number;
+    mouthW: number;
+    mouthH: number;
+    eyeLX: number;
+    eyeRX: number;
+    eyeY: number;
+    eyeW: number;
+    crop: number;
+  };
+  /** gender suara yang cocok dengan avatar */
+  gender?: "male" | "female" | "auto";
+  /** foto asli (untuk referensi/unduhan) */
+  sourceURL?: string;
 };
 
 export type DeckSettings = {

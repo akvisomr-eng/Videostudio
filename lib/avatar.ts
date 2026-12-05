@@ -1,6 +1,6 @@
 /**
  * Avatar ilustrasi bergerak — digambar murni dengan Canvas 2D.
- * Gratis (tanpa API berbayar), deterministik, dan bisa dirender ke video
+ * Deterministik, tanpa panggilan API, dan bisa dirender ke video
  * lewat MediaRecorder di browser.
  */
 

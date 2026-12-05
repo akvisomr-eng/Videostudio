@@ -254,6 +254,126 @@ export function splitForSpeech(text: string, maxChars = 180): string[] {
 }
 
 /* ------------------------------------------------------------------ */
+/* 1b. Prosodi: jeda, tinggi-rendah, penekanan                          */
+/* ------------------------------------------------------------------ */
+
+export type ProsodySegment = {
+  text: string;
+  /** faktor kecepatan relatif (0.85 = lebih lambat) */
+  rate: number;
+  /** tinggi nada relatif */
+  pitch: number;
+  /** volume relatif */
+  volume: number;
+  /** jenis jeda setelah segmen (ms) */
+  pauseAfter: number;
+  /** segmen ini penekanan (angka, persen, rupiah, kata kunci) */
+  emphasis: boolean;
+};
+
+const PAUSE = {
+  sentence: 420,
+  comma: 190,
+  colon: 230,
+  ellipsis: 520,
+  semicolon: 260,
+  question: 480,
+};
+
+const EMPHASIS_WORDS = [
+  "penting",
+  "terutama",
+  "kunci",
+  "utama",
+  "signifikan",
+  "catat",
+  "perhatikan",
+  "kesimpulan",
+  "rekomendasi",
+  "pentingnya",
+];
+
+/**
+ * Pecah narasi menjadi segmen dengan intonasi manusia:
+ * - kalimat tanya naik di akhir, pertanyaan retoris lebih pelan,
+ * - koma/ titik dua/ titik -> jeda alami,
+ * - angka, persen, dan mata uang sedikit lebih lambat & ditekan,
+ * - kata kunci diberi penekanan ringan,
+ * - variasi nada antarkalimat supaya tidak monoton.
+ */
+export function prosodySegments(text: string, lang: Lang = "id"): ProsodySegment[] {
+  const clean = normalizeForSpeech(text, lang);
+  if (!clean) return [];
+
+  // pecah per kalimat, simpan tanda akhirnya
+  const sentences = clean.match(/[^.!?]+[.!?]*/g) || [clean];
+  const out: ProsodySegment[] = [];
+
+  sentences.forEach((raw, sIdx) => {
+    const sentence = raw.trim();
+    if (!sentence) return;
+    const isQuestion = /[?]$/.test(sentence);
+    const isExclaim = /[!]$/.test(sentence);
+    const isEllipsis = /…|\.\.\./.test(sentence);
+
+    // pecah lagi di koma / titik dua / titik koma
+    const parts = sentence.split(/(?<=[,;:—–])\s+/g).filter(Boolean);
+
+    parts.forEach((part, pIdx) => {
+      const isLast = pIdx === parts.length - 1;
+      const body = part.replace(/[,.!?;:—–]+$/, "").trim();
+      if (!body) return;
+
+      const numbers = (body.match(/\d[\d.,]*\s*(persen|juta|miliar|triliun|ribu|rupiah|tahun|orang|klien)?/gi) || []).length;
+      const hasRupiah = /rupiah/i.test(body);
+      const hasEmphasisWord = EMPHASIS_WORDS.some((w) => body.toLowerCase().includes(w));
+      const isShort = body.split(/\s+/).length <= 4;
+      const emphasis = numbers > 0 || hasRupiah || hasEmphasisWord;
+
+      // intonasi: variasi nada per kalimat agar tidak monoton
+      const wave = Math.sin(sIdx * 1.7 + 0.6) * 0.05;
+      let pitch = 1 + wave;
+      let rate = 1;
+
+      if (isQuestion) {
+        pitch += isLast ? 0.12 : 0.02;
+        rate = isLast ? 0.97 : 1;
+      }
+      if (isExclaim) pitch += 0.06;
+      if (emphasis) {
+        rate *= 0.94; // lebih pelan saat menyebut angka
+        pitch += 0.03;
+      }
+      if (body.split(/\s+/).length > 26) rate *= 1.03; // kalimat panjang sedikit dipercepat
+      if (isShort && isLast) rate *= 0.98;
+
+      let pauseAfter = 0;
+      if (!isLast) {
+        if (/,$/.test(part)) pauseAfter = PAUSE.comma;
+        else if (/[;]$/.test(part)) pauseAfter = PAUSE.semicolon;
+        else if (/[:]$/.test(part)) pauseAfter = PAUSE.colon;
+        else pauseAfter = PAUSE.comma;
+      } else {
+        pauseAfter = isQuestion ? PAUSE.question : isEllipsis ? PAUSE.ellipsis : PAUSE.sentence;
+      }
+      // beri jeda lebih panjang di pergantian paragraf / kalimat panjang
+      if (pIdx === 0 && sIdx > 0) pauseAfter += 60;
+
+      out.push({
+        text: /[.!?]$/.test(body) ? body : body + (isQuestion ? "?" : isExclaim ? "!" : "."),
+        rate: Math.max(0.8, Math.min(1.18, rate)),
+        pitch: Math.max(0.82, Math.min(1.2, pitch)),
+        volume: emphasis ? 1 : 0.96,
+        pauseAfter,
+        emphasis,
+      });
+    });
+  });
+
+  return out;
+}
+
+/* ------------------------------------------------------------------ */
 /* 2. Pemilihan suara: gender + bahasa                                 */
 /* ------------------------------------------------------------------ */
 
@@ -339,16 +459,32 @@ export function guessVoiceGender(voice: SpeechSynthesisVoice): "male" | "female"
 function langScore(voiceLang: string, want: Lang) {
   const v = (voiceLang || "").toLowerCase().replace("_", "-");
   if (want === "id") {
-    if (v === "id-id") return 60;
-    if (v.startsWith("id")) return 55;
-    if (v.startsWith("ms")) return 8; // Melayu masih terdengar dekat
-    if (v.startsWith("en")) return 4;
+    if (v === "id-id") return 100;
+    if (v.startsWith("id")) return 92;
+    if (v.startsWith("ms")) return 46; // Melayu: pelafalan paling dekat
     return 0;
   }
-  if (v === "en-us" || v === "en-us") return 60;
-  if (v.startsWith("en-gb")) return 58;
-  if (v.startsWith("en")) return 52;
+  if (v === "en-us") return 100;
+  if (v.startsWith("en-gb")) return 96;
+  if (v.startsWith("en")) return 90;
   return 0;
+}
+
+/**
+ * Pilihan suara untuk bahasa yang diminta. Bila tidak ada suara asli bahasa
+ * tersebut (mis. perangkat tanpa suara Indonesia), JANGAN jatuh ke bahasa asing
+ * secara acak — pakai rantai fallback yang pelafalannya paling dekat.
+ */
+export function voiceChain(voices: SpeechSynthesisVoice[], lang: Lang): SpeechSynthesisVoice[] {
+  const exact = voices.filter((v) => langScore(v.lang, lang) > 0);
+  if (exact.length) return exact;
+  const fallbacks: Record<Lang, RegExp> = {
+    id: /^(ms|jv|su|en)/i, // Melayu, Jawa, Sunda, lalu Inggris
+    en: /^en/i,
+  };
+  const near = voices.filter((v) => fallbacks[lang].test((v.lang || "").toLowerCase()));
+  if (near.length) return near;
+  return voices;
 }
 
 export function pickVoice(
@@ -364,10 +500,13 @@ export function pickVoice(
     if (exact) return exact;
   }
 
+  const pool = voiceChain(voices, lang);
   let best: { v: SpeechSynthesisVoice; score: number } | null = null;
-  for (const v of voices) {
-    let score = langScore(v.lang, lang);
-    if (score <= 0) continue;
+  for (const v of pool) {
+    const exact = langScore(v.lang, lang);
+    // suara bahasa lain hanya diberi skor kecil sebagai upaya terakhir
+    let score = exact > 0 ? exact : 6;
+    if (exact > 0 && /^(ms)/i.test(v.lang)) score = 40;
 
     if (gender !== "auto") {
       const g = guessVoiceGender(v);
@@ -389,14 +528,14 @@ export function pickVoice(
 
 /** Daftar suara yang relevan untuk bahasa tertentu (untuk dropdown UI). */
 export function voicesForLang(voices: SpeechSynthesisVoice[], lang: Lang) {
-  return voices
-    .filter((v) => langScore(v.lang, lang) > 0)
+  return voiceChain(voices, lang)
     .map((v) => ({
       voice: v,
       gender: guessVoiceGender(v),
+      exact: langScore(v.lang, lang) > 0,
       label: `${v.name} — ${v.lang}${v.localService ? "" : " (jaringan)"}`,
     }))
-    .sort((a, b) => a.label.localeCompare(b.label));
+    .sort((a, b) => Number(b.exact) - Number(a.exact) || a.label.localeCompare(b.label));
 }
 
 /** getVoices() pada Chrome terisi asinkron. Tunggu hingga tersedia. */
@@ -447,14 +586,15 @@ export class Narrator {
   private ready = false;
   private cancelled = false;
   private watchdog: any = null;
-  private opts: { lang: Lang; gender: Gender; voiceURI?: string; rate?: number };
+  private opts: { lang: Lang; gender: Gender; voiceURI?: string; rate?: number; pitch?: number };
 
-  constructor(opts: { lang?: Lang; gender?: Gender; voiceURI?: string; rate?: number } = {}) {
+  constructor(opts: { lang?: Lang; gender?: Gender; voiceURI?: string; rate?: number; pitch?: number } = {}) {
     this.opts = {
       lang: opts.lang || "id",
       gender: opts.gender || "auto",
       voiceURI: opts.voiceURI,
       rate: opts.rate ?? 1,
+      pitch: opts.pitch ?? 1,
     };
   }
 
@@ -468,7 +608,7 @@ export class Narrator {
     this.ready = true;
   }
 
-  setOptions(opts: { lang?: Lang; gender?: Gender; voiceURI?: string }) {
+  setOptions(opts: { lang?: Lang; gender?: Gender; voiceURI?: string; rate?: number; pitch?: number }) {
     this.opts = { ...this.opts, ...opts };
   }
 
@@ -480,9 +620,14 @@ export class Narrator {
     });
   }
 
-  /** Ucapkan teks (sudah dinormalisasi) per kalimat agar tidak terpotong. */
+  /**
+   * Ucapkan teks dengan prosodi manusia: jeda sesuai tanda baca,
+   * tinggi-rendah nada, dan penekanan pada angka/kata kunci.
+   */
   async speak(text: string, cbs: NarratorCallbacks = {}) {
     this.cancelled = false;
+    const baseRate = this.opts.rate ?? 1;
+
     if (!Narrator.isSupported()) {
       const ms = estimateSpeechMs(text);
       cbs.onStart?.();
@@ -490,8 +635,8 @@ export class Narrator {
       return;
     }
     await this.init();
-    const chunks = splitForSpeech(normalizeForSpeech(text, this.opts.lang));
-    if (!chunks.length) {
+    const segments = prosodySegments(text, this.opts.lang);
+    if (!segments.length) {
       cbs.onStart?.();
       cbs.onEnd?.();
       return;
@@ -504,16 +649,17 @@ export class Narrator {
     let index = 0;
     const speakNext = () => {
       if (this.cancelled) return;
-      if (index >= chunks.length) {
+      if (index >= segments.length) {
         this.stopWatchdog();
         cbs.onEnd?.();
         return;
       }
-      const chunk = chunks[index];
-      cbs.onChunk?.(chunk, index, chunks.length);
+      const seg = segments[index];
+      const isFirst = index === 0;
+      cbs.onChunk?.(seg.text, index, segments.length);
       index += 1;
 
-      const u = new SpeechSynthesisUtterance(chunk);
+      const u = new SpeechSynthesisUtterance(seg.text);
       if (voice) {
         u.voice = voice;
         u.lang = voice.lang;
@@ -521,19 +667,48 @@ export class Narrator {
         u.lang = this.opts.lang === "id" ? "id-ID" : "en-US";
       }
       const g = voice ? guessVoiceGender(voice) : "unknown";
-      const wantPitch = this.opts.gender === "auto" ? g : (this.opts.gender as "male" | "female");
-      u.pitch = PITCH_DEFAULT[wantPitch === "unknown" ? "unknown" : wantPitch] ?? 1;
-      u.rate = this.opts.rate ?? 1;
+      const want = this.opts.gender === "auto" ? g : (this.opts.gender as "male" | "female");
+      const basePitch = PITCH_DEFAULT[want === "unknown" ? "unknown" : want] ?? 1;
+      u.pitch = Math.max(0.6, Math.min(1.6, basePitch * seg.pitch * (this.opts.pitch ?? 1)));
+      u.rate = Math.max(0.6, Math.min(1.6, baseRate * seg.rate));
+      u.volume = seg.volume;
+
+      let advanced = false;
+      const advance = () => {
+        if (advanced) return;
+        advanced = true;
+        const wait = seg.pauseAfter;
+        setTimeout(() => {
+          if (!this.cancelled) speakNext();
+        }, wait);
+      };
+
       u.onstart = () => {
-        if (index === 1) cbs.onStart?.();
+        if (isFirst) cbs.onStart?.();
         this.startWatchdog();
       };
-      u.onend = () => setTimeout(speakNext, 90);
-      u.onerror = () => setTimeout(speakNext, 90);
+      u.onend = advance;
+      u.onerror = () => {
+        // sebagian peramban menolak pitch ekstrem -> ulangi dengan nilai normal
+        try {
+          const retry = new SpeechSynthesisUtterance(seg.text);
+          if (voice) {
+            retry.voice = voice;
+            retry.lang = voice.lang;
+          }
+          retry.rate = baseRate;
+          retry.pitch = 1;
+          retry.onend = advance;
+          retry.onerror = advance;
+          synth.speak(retry);
+        } catch {
+          advance();
+        }
+      };
       try {
         synth.speak(u);
       } catch {
-        setTimeout(speakNext, 50);
+        advance();
       }
     };
 
@@ -557,6 +732,13 @@ export class Narrator {
     this.watchdog = null;
   }
 
+  /** Apakah suara yang dipakai benar-benar bahasa yang diminta? */
+  voiceMatchesLanguage(): boolean {
+    const v = this.getVoice();
+    if (!v) return false;
+    return langScore(v.lang, this.opts.lang) > 0;
+  }
+
   cancel() {
     this.cancelled = true;
     this.stopWatchdog();
@@ -566,6 +748,31 @@ export class Narrator {
       } catch {}
     }
   }
+}
+
+/**
+ * Ringkasan kesiapan suara di perangkat, dipakai UI untuk memberi tahu
+ * pengguna (mis. "belum ada suara Indonesia, memakai Melayu").
+ */
+export function voiceSupportInfo(voices: SpeechSynthesisVoice[], lang: Lang) {
+  const exact = voices.filter((v) => langScore(v.lang, lang) > 0);
+  if (exact.length) return { ok: true as const, exact: exact.length, message: null };
+  const near = voices.filter((v) => /^(ms|jv|su)/i.test(v.lang || ""));
+  if (lang === "id" && near.length) {
+    return {
+      ok: true as const,
+      exact: 0,
+      message: "Belum ada suara Bahasa Indonesia di perangkat ini — dipakai suara Melayu yang paling dekat.",
+    };
+  }
+  return {
+    ok: false as const,
+    exact: 0,
+    message:
+      lang === "id"
+        ? "Belum ada suara Bahasa Indonesia di perangkat. Pasang paket suara Indonesia (Pengaturan → Bahasa & Suara) agar narasi tidak terbaca dengan logat asing."
+        : "Belum ada suara Bahasa Inggris di perangkat ini.",
+  };
 }
 
 export function estimateSpeechMs(text: string, wpm = 150) {

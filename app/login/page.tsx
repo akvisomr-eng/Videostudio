@@ -150,7 +150,7 @@ function LoginInner() {
               <p className="mt-1 text-xs text-slate-400">
                 {mode === "signin"
                   ? "Masuk untuk melanjutkan proyek Anda."
-                  : "Gratis. Tanpa kartu kredit. Mulai dari dokumen apa pun."}
+                  : "Mulai dari dokumen apa pun, tanpa instalasi."}
               </p>
 
               <form onSubmit={submit} className="mt-6 space-y-4">

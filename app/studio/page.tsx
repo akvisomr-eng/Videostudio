@@ -31,20 +31,31 @@ import {
   Sparkles,
   Square,
   Copy,
+  Check,
   Keyboard,
   ImagePlus,
   Trash2,
   Type,
   UploadCloud,
   Users,
+  UserRound,
   Wand2,
   X,
 } from "lucide-react";
 
-import { AvatarAny, AvatarStage, Pixar3DStage, PixarBadge } from "@/components/AvatarStage";
+import { AvatarAny, AvatarStage, PixarBadge } from "@/components/AvatarStage";
 import { SlideCanvas } from "@/components/SlideCanvas";
 import { Modal, Progress, Spinner, Tabs, useToast } from "@/components/ui";
 import { AVATAR_EXPRESSIONS, AVATAR_PRESETS, animateState, type ExpressionKey } from "@/lib/avatar";
+import {
+  generateFromPhoto,
+  generatorStatus,
+  listLocalCustom,
+  saveCustomAvatar,
+  stylizeLocally,
+  type LocalCustomAvatar,
+} from "@/lib/avatarGen";
+import { PortraitAvatar } from "@/components/PortraitAvatar";
 import {
   PIXAR_AVATARS,
   PIXAR_PREFIX,
@@ -52,6 +63,7 @@ import {
   PIXAR_PROMPT_VARIABLES,
   getPixarAvatar,
   isPixarAvatar,
+  isPortraitAvatar,
 } from "@/lib/pixar";
 import { generateDeck } from "@/lib/engine";
 import { extractFromFile, extractUrl, guessKind, fileToDataUrl } from "@/lib/ingest";
@@ -62,6 +74,7 @@ import {
   loadVoices,
   normalizeForSpeech,
   voicesForLang,
+  voiceSupportInfo,
   type VoicePickOptions,
 } from "@/lib/speech";
 import { autoplay } from "@/lib/autorun";
@@ -162,6 +175,16 @@ function StudioInner() {
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
   const [testingVoice, setTestingVoice] = useState(false);
+  // generator avatar dari foto
+  const [photoBusy, setPhotoBusy] = useState<string | null>(null);
+  const [genReady, setGenReady] = useState<boolean | null>(null);
+  const [customList, setCustomList] = useState<LocalCustomAvatar[]>([]);
+  const [genPreview, setGenPreview] = useState<{ dataURL: string; landmarks?: any; provider: string; name?: string } | null>(null);
+  const [photoRole, setPhotoRole] = useState("guru TK");
+  const [photoBg, setPhotoBg] = useState("soft cream pastel");
+  const [photoGender, setPhotoGender] = useState<"male" | "female" | "auto">("auto");
+  const [photoName, setPhotoName] = useState("");
+  const photoInput = useRef<HTMLInputElement | null>(null);
   const testNarrator = useRef<Narrator | null>(null);
   const [promptVars, setPromptVars] = useState<Record<string, string>>(() => {
     const init: Record<string, string> = {};
@@ -241,6 +264,8 @@ function StudioInner() {
 
   /* daftar suara perangkat */
   useEffect(() => {
+    setCustomList(listLocalCustom());
+    generatorStatus().then((st) => setGenReady(st.ready));
     loadVoices().then((v) => setVoices(v));
     const synth = typeof window !== "undefined" && "speechSynthesis" in window ? window.speechSynthesis : null;
     if (synth) {
@@ -790,10 +815,72 @@ function StudioInner() {
     });
   }
 
+  async function handlePhotoToAvatar(file: File) {
+    setGenPreview(null);
+    const name = photoName.trim() || file.name.replace(/\.[a-z0-9]+$/i, "");
+    const useServer = genReady !== false;
+    setPhotoBusy(useServer ? "Membuat avatar 3D dari foto…" : "Menstilasi foto…");
+    try {
+      let result;
+      if (useServer) {
+        try {
+          result = await generateFromPhoto({ file, role: photoRole, background: photoBg, gender: photoGender, name });
+        } catch (err: any) {
+          // server belum dikonfigurasi / gagal -> fallback lokal
+          toast.push(err?.hint || "Generator server belum aktif, memakai stilasi lokal.", "info");
+          result = await stylizeLocally(file, "#e9dcc6");
+        }
+      } else {
+        result = await stylizeLocally(file, "#e9dcc6");
+      }
+      setGenPreview({ dataURL: result.dataURL, landmarks: result.landmarks, provider: result.provider, name });
+      setPhotoBusy(null);
+      toast.push("Avatar dibuat. Periksa hasilnya, lalu simpan.", "ok");
+    } catch (e: any) {
+      setPhotoBusy(null);
+      toast.push(e?.message || "Gagal membuat avatar", "err");
+    }
+  }
+
+  async function saveGeneratedAvatar() {
+    if (!genPreview) return;
+    setPhotoBusy("Menyimpan avatar…");
+    try {
+      const saved = await saveCustomAvatar({
+        dataURL: genPreview.dataURL,
+        name: genPreview.name || "Avatar Saya",
+        landmarks: genPreview.landmarks,
+        gender: photoGender,
+      });
+      setPhotoBusy(null);
+      if (saved) {
+        setCustomList(listLocalCustom());
+        setAvatar({
+          ...avatar,
+          preset: saved.preset,
+          name: genPreview.name || "Avatar Saya",
+          landmarks: genPreview.landmarks,
+          gender: photoGender,
+        });
+        setGenPreview(null);
+        toast.push("Avatar disimpan & dipakai.", "ok");
+      }
+    } catch (e: any) {
+      setPhotoBusy(null);
+      toast.push(e?.message || "Gagal menyimpan avatar", "err");
+    }
+  }
+
   function effectiveGender() {
     return settings.voiceGender && settings.voiceGender !== "auto"
       ? settings.voiceGender
       : genderFromPreset(avatar.preset);
+  }
+
+  function voiceLangWarning(): string | null {
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) return "Peramban ini tidak mendukung suara narasi.";
+    if (!voices.length) return "Belum ada suara narasi di perangkat ini.";
+    return voiceSupportInfo(voices, settings.language).message;
   }
 
   function testVoice() {
@@ -911,7 +998,7 @@ function StudioInner() {
                 { key: "sumber", label: "Sumber", icon: <UploadCloud size={13} /> },
                 { key: "slide", label: "Slide", icon: <Presentation size={13} /> },
                 { key: "avatar", label: "Ilustrasi", icon: <Users size={13} /> },
-                { key: "avatar3d", label: "3D Pixar", icon: <Sparkles size={13} /> },
+                { key: "avatar3d", label: "Foto→Avatar", icon: <UserRound size={13} /> },
                 { key: "tampilan", label: "Tema", icon: <Palette size={13} /> },
               ]}
             />
@@ -1121,6 +1208,7 @@ function StudioInner() {
                             ...avatar,
                             preset: p.key,
                             name: p.name.split(" — ")[0],
+                            gender: genderFromPreset(p.key),
                           })
                         }
                         className={`rounded-xl border p-2 text-center transition ${
@@ -1171,16 +1259,20 @@ function StudioInner() {
                 <div className="rounded-xl border border-white/8 bg-white/[0.02] p-3">
                   <p className="mb-2 text-[11px] font-semibold text-slate-300">Pratinjau langsung</p>
                   <div className="flex justify-center">
-                    <AvatarAny
-                      size={168}
-                      preset={avatar.preset}
-                      talking={talking || playing}
-                      accent={theme.accent}
-                    />
+                    {isPortraitAvatar(avatar.preset) ? (
+                      <PortraitAvatar size={168} avatar={avatar} talking={talking || playing} accent={theme.accent} />
+                    ) : (
+                      <AvatarAny
+                        size={168}
+                        preset={avatar.preset}
+                        talking={talking || playing}
+                        accent={theme.accent}
+                      />
+                    )}
                   </div>
                   <div className="mt-2 flex items-center justify-between rounded-lg bg-ink-950/60 px-3 py-2">
                     <span className="text-[10px] text-slate-500">Gaya</span>
-                    <span className="text-[10px] font-semibold text-brand-300">Ilustrasi bergerak (gratis)</span>
+                    <span className="text-[10px] font-semibold text-brand-300">Ilustrasi bergerak</span>
                   </div>
                   <p className="mt-2 text-center text-[10px] leading-relaxed text-slate-500">
                     {AVATAR_PRESETS[avatar.preset]?.tagline}
@@ -1262,11 +1354,8 @@ function StudioInner() {
                           </option>
                         ))}
                       </select>
-                      {voicesForLang(voices, settings.language).length === 0 && (
-                        <p className="mt-1 text-[10px] leading-relaxed text-amber-300/80">
-                          Belum ada suara {settings.language === "id" ? "Indonesia" : "Inggris"} di perangkat ini. Pasang
-                          paket suara di pengaturan sistem, atau gunakan Chrome/Edge terbaru.
-                        </p>
+                      {voiceLangWarning() && (
+                        <p className="mt-1 text-[10px] leading-relaxed text-amber-300/80">{voiceLangWarning()}</p>
                       )}
                     </div>
 
@@ -1295,17 +1384,143 @@ function StudioInner() {
               </div>
             )}
 
-            {/* ---------------- AVATAR 3D PIXAR ---------------- */}
+            {/* ---------------- GENERATOR AVATAR ---------------- */}
             {tab === "avatar3d" && (
               <div className="space-y-4">
-                <div className="rounded-xl border border-brand-500/25 bg-brand-500/[0.07] p-3">
-                  <p className="flex items-center gap-1.5 text-[11px] font-semibold text-brand-200">
-                    <Sparkles size={12} /> Avatar 3D stylized (Pixar-like)
+                <div className="rounded-xl border border-accent-400/25 bg-accent-400/[0.07] p-3">
+                  <p className="flex items-center gap-1.5 text-[11px] font-semibold text-accent-400">
+                    <UserRound size={12} /> Avatar dari foto
                   </p>
                   <p className="mt-1 text-[11px] leading-relaxed text-slate-400">
-                    Portrait 3D halus dengan pencahayaan studio. Dianimasikan ringan: napas, parallax, dan indikator
-                    bicara. Gratis — tidak memanggil API berbayar saat presentasi.
+                    Unggah foto (guru, dosen, eksekutif, dsb.) — wajah dipertahankan, gayanya diubah menjadi portrait 3D.
                   </p>
+                  <div className="mt-2.5 grid grid-cols-2 gap-1.5">
+                    <input
+                      className="input !py-1.5 text-[11px]"
+                      placeholder="Profesi (guru TK)"
+                      value={photoRole}
+                      onChange={(e) => setPhotoRole(e.target.value)}
+                    />
+                    <input
+                      className="input !py-1.5 text-[11px]"
+                      placeholder="Nama tampil"
+                      value={photoName}
+                      onChange={(e) => setPhotoName(e.target.value)}
+                    />
+                    <select
+                      className="rounded-lg border border-white/10 bg-ink-950 px-2 py-1.5 text-[11px] text-slate-200"
+                      value={photoBg}
+                      onChange={(e) => setPhotoBg(e.target.value)}
+                    >
+                      <option value="soft cream pastel">Latar cream</option>
+                      <option value="deep navy gradient">Latar navy</option>
+                      <option value="soft lavender pastel">Latar lavender</option>
+                      <option value="soft mint green pastel">Latar mint</option>
+                      <option value="soft teal pastel">Latar teal</option>
+                      <option value="warm beige pastel">Latar beige</option>
+                    </select>
+                    <select
+                      className="rounded-lg border border-white/10 bg-ink-950 px-2 py-1.5 text-[11px] text-slate-200"
+                      value={photoGender}
+                      onChange={(e) => setPhotoGender(e.target.value as any)}
+                    >
+                      <option value="auto">Gender: otomatis</option>
+                      <option value="female">Wanita</option>
+                      <option value="male">Pria</option>
+                    </select>
+                  </div>
+                  <button
+                    onClick={() => photoInput.current?.click()}
+                    disabled={!!photoBusy}
+                    className="btn-primary mt-2 w-full !py-2 text-xs"
+                  >
+                    {photoBusy ? <Spinner size={12} /> : <UploadCloud size={13} />}
+                    {photoBusy || "Pilih foto & buat avatar"}
+                  </button>
+                  <input
+                    ref={photoInput}
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={(e) => e.target.files?.[0] && handlePhotoToAvatar(e.target.files[0])}
+                  />
+                  {genReady === false && (
+                    <p className="mt-1.5 text-[10px] leading-relaxed text-amber-300/80">
+                      Generator server belum aktif — foto akan distilasi di perangkat. Aktifkan dengan menambahkan
+                      secret <span className="font-mono">GEMINI_API_KEY</span> di project Supabase.
+                    </p>
+                  )}
+                </div>
+
+                {genPreview && (
+                  <div className="rounded-xl border border-brand-500/30 bg-brand-500/[0.07] p-3">
+                    <p className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-brand-200">
+                      Hasil ({genPreview.provider})
+                    </p>
+                    <div className="flex justify-center">
+                      <PortraitAvatar
+                        avatar={{ preset: "custom:preview", illustration: false, expression: "warm", landmarks: genPreview.landmarks }}
+                        size={150}
+                        accent={theme.accent}
+                        round={false}
+                      />
+                    </div>
+                    <div className="mt-2 flex gap-1.5">
+                      <button onClick={saveGeneratedAvatar} className="btn-primary flex-1 !py-1.5 text-[11px]">
+                        <Check size={12} /> Simpan & pakai
+                      </button>
+                      <button onClick={() => setGenPreview(null)} className="btn-ghost !py-1.5 text-[11px]">
+                        <X size={12} /> Batal
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {customList.length > 0 && (
+                  <div>
+                    <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                      Avatar saya ({customList.length})
+                    </p>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {customList.map((c) => (
+                        <button
+                          key={c.id}
+                          onClick={() =>
+                            setAvatar({
+                              ...avatar,
+                              preset: `custom:${c.id}`,
+                              name: c.name,
+                              landmarks: c.landmarks,
+                              gender: c.gender,
+                            })
+                          }
+                          className={`overflow-hidden rounded-lg border p-1 text-left transition ${
+                            avatar.preset === `custom:${c.id}`
+                              ? "border-brand-500/70 ring-2 ring-brand-500/25"
+                              : "border-white/8 hover:border-white/25"
+                          }`}
+                        >
+                          <div className="flex justify-center">
+                            <PortraitAvatar
+                              avatar={{ preset: `custom:${c.id}`, illustration: false, expression: "warm", landmarks: c.landmarks }}
+                              size={68}
+                              round={false}
+                              showWave={false}
+                              paused
+                              stage={false}
+                            />
+                          </div>
+                          <p className="mt-0.5 truncate px-0.5 text-[9px] text-slate-300">{c.name}</p>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <div className="flex items-center gap-2">
+                  <div className="h-px flex-1 bg-white/10" />
+                  <span className="text-[9px] uppercase tracking-wider text-slate-600">atau pilih template</span>
+                  <div className="h-px flex-1 bg-white/10" />
                 </div>
 
                 <div className="grid grid-cols-2 gap-2">
@@ -1314,14 +1529,23 @@ function StudioInner() {
                     return (
                       <button
                         key={p.id}
-                        onClick={() => setAvatar({ ...avatar, preset: PIXAR_PREFIX + p.id, name: p.name })}
+                        onClick={() =>
+                          setAvatar({ ...avatar, preset: PIXAR_PREFIX + p.id, name: p.name, landmarks: undefined, gender: p.gender })
+                        }
                         className={`overflow-hidden rounded-xl border text-left transition ${
                           activeSel ? "border-brand-500/70 ring-2 ring-brand-500/25" : "border-white/8 hover:border-white/25"
                         }`}
                         style={{ background: `linear-gradient(160deg, ${p.bg}, rgba(11,18,32,.9))` }}
                       >
                         <div className="flex justify-center pt-2">
-                          <Pixar3DStage preset={PIXAR_PREFIX + p.id} size={92} round={false} showWave={false} paused />
+                          <PortraitAvatar
+                            avatar={{ preset: PIXAR_PREFIX + p.id, illustration: false, expression: "warm" }}
+                            size={92}
+                            round={false}
+                            showWave={false}
+                            paused
+                            stage={false}
+                          />
                         </div>
                         <div className="px-2 pb-2 pt-1">
                           <p className="truncate text-[11px] font-bold text-white">{p.name}</p>
@@ -1334,36 +1558,12 @@ function StudioInner() {
                   })}
                 </div>
 
-                {isPixarAvatar(avatar.preset) && (
-                  <div className="rounded-xl border border-white/8 bg-white/[0.02] p-3">
-                    <div className="mb-2 flex items-center justify-between">
-                      <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Prompt template</p>
-                      <button
-                        onClick={() => {
-                          const p = getPixarAvatar(avatar.preset);
-                          if (!p) return;
-                          navigator.clipboard?.writeText(p.prompt);
-                          toast.push("Prompt disalin.", "ok");
-                        }}
-                        className="text-[10px] font-semibold text-brand-300 hover:text-brand-200"
-                      >
-                        Salin
-                      </button>
-                    </div>
-                    <p className="max-h-24 overflow-y-auto rounded-lg bg-ink-950/70 p-2 text-[10px] leading-relaxed text-slate-400">
-                      {getPixarAvatar(avatar.preset)?.prompt}
-                    </p>
-                    <p className="mt-2 text-[10px] text-slate-500">
-                      Tempel prompt ini ke generator gambar AI untuk menjaga gaya yang sama saat membuat karakter baru.
-                    </p>
-                  </div>
-                )}
-
-                <div className="rounded-xl border border-white/8 bg-white/[0.02] p-3">
-                  <p className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold text-slate-300">
-                    <Wand2 size={12} /> Buat prompt karakter baru
-                  </p>
-                  <div className="grid grid-cols-2 gap-1.5">
+                {/* prompt generator untuk karakter baru */}
+                <details className="rounded-xl border border-white/8 bg-white/[0.02] p-3">
+                  <summary className="cursor-pointer list-none text-[11px] font-semibold text-slate-300">
+                    <Wand2 size={12} className="mr-1 inline" /> Prompt untuk generator gambar AI
+                  </summary>
+                  <div className="mt-2 grid grid-cols-2 gap-1.5">
                     {PIXAR_PROMPT_VARIABLES.map((v) => (
                       <label key={v.key} className="block">
                         <span className="mb-0.5 block text-[9px] uppercase tracking-wider text-slate-500">{v.label}</span>
@@ -1384,36 +1584,27 @@ function StudioInner() {
                   <p className="mt-2 max-h-20 overflow-y-auto rounded-lg bg-ink-950/70 p-2 text-[10px] leading-relaxed text-slate-400">
                     {buildPrompt()}
                   </p>
-                  <div className="mt-2 grid grid-cols-2 gap-1.5">
-                    <button
-                      onClick={() => {
-                        navigator.clipboard?.writeText(buildPrompt());
-                        toast.push("Prompt disalin.", "ok");
-                      }}
-                      className="btn-ghost !py-1.5 text-[10px]"
-                    >
-                      <Copy size={11} /> Salin prompt
-                    </button>
-                    <button
-                      onClick={() => {
-                        navigator.clipboard?.writeText(buildPrompt());
-                        toast.push("Prompt disalin ke clipboard.", "ok");
-                      }}
-                      className="btn-primary !py-1.5 text-[10px]"
-                    >
-                      <Sparkles size={11} /> Pakai
-                    </button>
-                  </div>
-                </div>
+                  <button
+                    onClick={() => {
+                      navigator.clipboard?.writeText(buildPrompt());
+                      toast.push("Prompt disalin.", "ok");
+                    }}
+                    className="btn-ghost mt-2 w-full !py-1.5 text-[10px]"
+                  >
+                    <Copy size={11} /> Salin prompt
+                  </button>
+                </details>
 
                 <div className="rounded-xl border border-white/8 bg-white/[0.02] p-3">
                   <p className="mb-2 text-[11px] font-semibold text-slate-300">Pratinjau langsung</p>
                   <div className="flex justify-center">
-                    <AvatarAny size={180} preset={avatar.preset} talking={talking || playing} accent={theme.accent} />
+                    <PortraitAvatar
+                      avatar={avatar}
+                      size={180}
+                      talking={talking || playing}
+                      accent={theme.accent}
+                    />
                   </div>
-                  <p className="mt-2 text-center text-[10px] text-slate-500">
-                    {getPixarAvatar(avatar.preset)?.role || AVATAR_PRESETS[avatar.preset]?.tagline}
-                  </p>
                   <div className="mt-2 flex items-center justify-between rounded-lg bg-ink-950/60 px-2.5 py-1.5">
                     <span className="flex items-center gap-1.5 text-[10px] text-slate-400">
                       <Mic size={11} />

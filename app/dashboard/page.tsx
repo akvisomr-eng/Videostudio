@@ -20,6 +20,8 @@ import {
   Wand2,
 } from "lucide-react";
 import { AvatarAny, AvatarBadge } from "@/components/AvatarStage";
+import { PortraitAvatar } from "@/components/PortraitAvatar";
+import { isPortraitAvatar } from "@/lib/pixar";
 import { Modal, Spinner, useToast } from "@/components/ui";
 import { deleteProject, listProjects } from "@/lib/store";
 import { supabaseBrowser } from "@/lib/supabase/client";
@@ -144,12 +146,20 @@ export default function DashboardPage() {
           </div>
 
           <div className="card flex items-center gap-4 p-6">
-            <AvatarAny size={128} preset={profile?.avatar_preset || "narrator"} talking />
+            {isPortraitAvatar(profile?.avatar_preset) ? (
+              <PortraitAvatar
+                avatar={{ preset: profile?.avatar_preset || "", illustration: false, expression: "warm" }}
+                size={128}
+                talking
+              />
+            ) : (
+              <AvatarAny size={128} preset={profile?.avatar_preset || "narrator"} talking />
+            )}
             <div>
               <p className="text-[10px] uppercase tracking-[0.2em] text-slate-500">Avatar aktif</p>
               <p className="mt-1 text-sm font-semibold text-white">Ilustrasi & 3D Pixar</p>
               <p className="mt-1 text-[11px] leading-relaxed text-slate-400">
-                Dua gaya tersedia: ilustrasi canvas (gratis, ringan) dan portrait 3D stylized Pixar-like.
+                Dua gaya tersedia: ilustrasi canvas dan portrait 3D stylized Pixar-like.
               </p>
               <Link href="/studio" className="mt-2 inline-flex items-center gap-1 text-[11px] font-semibold text-brand-300">
                 Ganti karakter <ArrowRight size={12} />
@@ -263,7 +273,7 @@ export default function DashboardPage() {
         </Modal>
 
         <footer className="mt-12 border-t border-white/6 py-6 text-center text-[11px] text-slate-600">
-          Videostudio · LSI Enterprise — dibangun dengan dana Rp 0,- ·{" "}
+          Videostudio · LSI Enterprise ·{" "}
           <Link href="/studio?demo=1" className="text-slate-500 hover:text-slate-300">
             mode demo
           </Link>

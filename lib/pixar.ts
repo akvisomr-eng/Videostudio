@@ -96,6 +96,22 @@ export const PIXAR_AVATARS: PixarAvatar[] = [
 ];
 
 export const PIXAR_PREFIX = "pixar:";
+export const CUSTOM_PREFIX = "custom:";
+
+/** preset untuk avatar hasil generator foto pengguna: custom:<id> */
+export function customAvatarURL(preset?: string | null) {
+  if (!preset || !preset.startsWith(CUSTOM_PREFIX)) return null;
+  return `/avatars/custom/${preset.slice(CUSTOM_PREFIX.length)}.png`;
+}
+
+export function isCustomAvatar(preset?: string | null) {
+  return !!preset && preset.startsWith(CUSTOM_PREFIX);
+}
+
+/** Semua preset portrait (3D bawaan + kustom) memakai renderer portrait. */
+export function isPortraitAvatar(preset?: string | null) {
+  return isPixarAvatar(preset) || isCustomAvatar(preset);
+}
 
 export function isPixarAvatar(preset?: string | null) {
   return !!preset && preset.startsWith(PIXAR_PREFIX);

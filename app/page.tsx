@@ -21,7 +21,8 @@ import {
   Wand2,
 } from "lucide-react";
 import { useEffect, useState } from "react";
-import { AvatarStage, Pixar3DStage } from "@/components/AvatarStage";
+import { AvatarStage } from "@/components/AvatarStage";
+import { PortraitAvatar } from "@/components/PortraitAvatar";
 import { PIXAR_AVATARS, PIXAR_PREFIX } from "@/lib/pixar";
 import { AVATAR_PRESETS } from "@/lib/avatar";
 import { supabaseBrowser } from "@/lib/supabase/client";
@@ -109,7 +110,6 @@ export default function LandingPage() {
           <a href="#alur" className="transition hover:text-white">Cara Kerja</a>
           <a href="#avatar" className="transition hover:text-white">Avatar</a>
           <a href="#avatar-3d" className="transition hover:text-white">Avatar 3D</a>
-          <a href="#harga" className="transition hover:text-white">Biaya</a>
           <Link href="/panduan" className="transition hover:text-white">Panduan</Link>
         </nav>
         <div className="flex items-center gap-2">
@@ -123,7 +123,7 @@ export default function LandingPage() {
                 Masuk
               </Link>
               <Link href="/login?mode=signup" className="btn-primary text-sm">
-                Mulai Gratis <ArrowRight size={16} />
+                Mulai Sekarang <ArrowRight size={16} />
               </Link>
             </>
           )}
@@ -134,7 +134,7 @@ export default function LandingPage() {
       <section className="relative z-10 mx-auto grid max-w-7xl items-center gap-10 px-6 pb-16 pt-10 lg:grid-cols-[1.05fr_.95fr] lg:pt-16">
         <div>
           <div className="chip mb-5 border-brand-500/25 bg-brand-500/10 text-brand-200">
-            <Sparkles size={13} /> Rp 0,- — semua berjalan di browser Anda
+            <Sparkles size={13} /> Dokumen apa pun jadi presentasi video
           </div>
           <h1 className="font-display text-4xl font-extrabold leading-[1.05] tracking-tight text-white sm:text-5xl lg:text-6xl">
             Dari dokumen jadi{" "}
@@ -145,7 +145,7 @@ export default function LandingPage() {
           </h1>
           <p className="mt-5 max-w-xl text-[15px] leading-relaxed text-slate-400">
             Unggah PDF, gambar, atau tautan. Videostudio menyusun slide, menulis narasi, menampilkan avatar
-            pembawa acara, lalu merekamnya menjadi video yang siap dibagikan. Tanpa langganan, tanpa API berbayar.
+            pembawa acara, lalu merekamnya menjadi video yang siap dibagikan.
           </p>
           <div className="mt-8 flex flex-wrap items-center gap-3">
             <Link href="/login?mode=signup" className="btn-primary">
@@ -156,7 +156,7 @@ export default function LandingPage() {
             </Link>
           </div>
           <div className="mt-8 flex flex-wrap items-center gap-x-6 gap-y-2 text-xs text-slate-500">
-            <span className="inline-flex items-center gap-1.5"><BadgeCheck size={14} className="text-brand-400" /> Tanpa kartu kredit</span>
+            <span className="inline-flex items-center gap-1.5"><BadgeCheck size={14} className="text-brand-400" /> Siap pakai tanpa instalasi</span>
             <span className="inline-flex items-center gap-1.5"><ShieldCheck size={14} className="text-brand-400" /> Data tersimpan di Supabase Anda</span>
             <span className="inline-flex items-center gap-1.5"><Layers size={14} className="text-brand-400" /> PDF · DOCX · Gambar · URL</span>
           </div>
@@ -294,17 +294,16 @@ export default function LandingPage() {
               Bukan wajah palsu. Ilustrasi yang hidup.
             </h2>
             <p className="mt-4 text-sm leading-relaxed text-slate-400">
-              Kami sengaja memakai gaya <span className="text-brand-300">ilustrasi bergerak</span> — hangat, jujur,
-              dan jelas bukan deepfake. Avatar berkedip, menoleh, dan menggerakkan mulut mengikuti narasi yang
-              sedang diucapkan. Semua digambar langsung dengan canvas, sehingga 100% gratis dan bisa dipakai
-              offline.
+              Pilih gaya <span className="text-brand-300">ilustrasi bergerak</span> atau portrait 3D stylized — bahkan
+              dari foto Anda sendiri. Semua avatar berkedip, mengangguk, dan menggerakkan mulut mengikuti irama
+              narasi yang sedang diucapkan.
             </p>
             <ul className="mt-6 space-y-2.5 text-sm text-slate-300">
               {[
-                "6 karakter bawaan siap pakai + kustomisasi warna",
-                "Sinkronisasi mulut dengan narasi per kalimat",
+                "6 karakter portrait 3D siap pakai + avatar dari foto Anda",
+                "Lipsync mengikuti irama narasi per kalimat",
                 "Ekspresi: hangat, ramah, fokus, formal",
-                "Nanti bisa diganti ke avatar pihak ketiga berbayar tanpa ubah alur kerja",
+                "Bisa diganti ke mesin avatar lain tanpa mengubah alur kerja",
               ].map((t) => (
                 <li key={t} className="flex items-start gap-2.5">
                   <BadgeCheck size={16} className="mt-0.5 shrink-0 text-brand-400" />
@@ -358,7 +357,14 @@ export default function LandingPage() {
                   style={{ background: `linear-gradient(160deg, ${a.bg}, rgba(11,18,32,.85))` }}
                 >
                   <div className="flex justify-center">
-                    <Pixar3DStage preset={PIXAR_PREFIX + a.id} size={96} round={false} showWave={false} paused />
+                    <PortraitAvatar
+                      avatar={{ preset: PIXAR_PREFIX + a.id, illustration: false, expression: "warm" }}
+                      size={96}
+                      round={false}
+                      showWave={false}
+                      paused
+                      stage={false}
+                    />
                   </div>
                   <p className="mt-1 truncate px-1 text-[10px] font-bold text-white">{a.name}</p>
                   <p className="truncate px-1 pb-1 text-[8px] uppercase tracking-wider" style={{ color: a.accent }}>
@@ -371,41 +377,9 @@ export default function LandingPage() {
         </div>
       </section>
 
-      {/* HARGA / BIAYA */}
-      <section id="harga" className="relative z-10 mx-auto max-w-7xl px-6 py-16">
-        <div className="card relative overflow-hidden p-10 text-center">
-          <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_0%,rgba(18,207,144,.16),transparent_65%)]" />
-          <div className="relative">
-            <p className="chip mx-auto mb-4">Biaya</p>
-            <h2 className="font-display text-3xl font-extrabold text-white sm:text-4xl">
-              Rp 0,- untuk mulai.
-            </h2>
-            <p className="mx-auto mt-3 max-w-xl text-sm text-slate-400">
-              Seluruh pemrosesan—ekstraksi dokumen, penyusunan slide, avatar, hingga perekaman video—berjalan di
-              perangkat Anda. Tidak ada tagihan bulanan dan tidak ada batas render.
-            </p>
-            <div className="mx-auto mt-8 grid max-w-3xl gap-3 sm:grid-cols-3">
-              {[
-                { k: "Ekstraksi & susun slide", v: "Gratis" },
-                { k: "Avatar ilustrasi", v: "Gratis" },
-                { k: "Ekspor video/PDF/PPTX", v: "Gratis" },
-              ].map((x) => (
-                <div key={x.k} className="rounded-xl border border-white/8 bg-white/[0.03] p-4">
-                  <p className="text-[11px] text-slate-500">{x.k}</p>
-                  <p className="mt-1 text-base font-bold text-brand-300">{x.v}</p>
-                </div>
-              ))}
-            </div>
-            <Link href="/login?mode=signup" className="btn-primary mx-auto mt-8">
-              Mulai sekarang <ArrowRight size={16} />
-            </Link>
-          </div>
-        </div>
-      </section>
-
       <footer className="relative z-10 border-t border-white/6 px-6 py-8">
         <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-3 text-xs text-slate-500 sm:flex-row">
-          <p>© {new Date().getFullYear()} LSI Enterprise — Videostudio. Dibuat dengan dana Rp 0,-.</p>
+          <p>© {new Date().getFullYear()} LSI Enterprise — Videostudio.</p>
           <p className="flex items-center gap-4">
             <Link href="/login" className="hover:text-slate-300">Masuk</Link>
             <Link href="/studio?demo=1" className="hover:text-slate-300">Demo</Link>

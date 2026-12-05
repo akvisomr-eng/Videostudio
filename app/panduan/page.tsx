@@ -88,12 +88,8 @@ const KEYCAPS = [
 
 const FAQ = [
   {
-    q: "Apakah benar-benar gratis?",
-    a: "Ya. Ekstraksi dokumen, penyusunan slide, avatar canvas, sampai perekaman video berjalan di peramban Anda. Yang memakai kuota hanyalah penyimpanan proyek di Supabase (paket gratis) dan pengambilan teks dari URL.",
-  },
-  {
     q: "Kenapa memakai ilustrasi, bukan wajah realistis?",
-    a: "Gaya ilustrasi lebih jujur (bukan deepfake), ringan diproses, dan tidak memerlukan GPU atau layanan berbayar. Saat anggaran tersedia, mesin avatar pihak ketiga bisa dipasang tanpa mengubah alur kerja.",
+    a: "Gaya ilustrasi lebih jujur (bukan deepfake), ringan diproses, dan tidak memerlukan GPU. Mesin avatar lain bisa dipasang tanpa mengubah alur kerja.",
   },
   {
     q: "Format apa yang bisa diunggah?",
@@ -266,7 +262,7 @@ export default function PanduanPage() {
         </section>
 
         <div className="mt-8 flex items-center justify-center gap-2 text-[11px] text-slate-600">
-          <CheckCircle2 size={12} /> Semua proses inti berjalan tanpa biaya layanan pihak ketiga.
+          <CheckCircle2 size={12} /> Ekstraksi dokumen, avatar, dan perekaman video berjalan langsung di peramban.
         </div>
       </main>
     </div>

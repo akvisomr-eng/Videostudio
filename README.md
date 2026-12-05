@@ -4,9 +4,8 @@ Studio presentasi otomatis: unggah **PDF, DOCX, gambar/scan, URL artikel, atau t
 menyusun slide, menulis narasi, menampilkan **avatar ilustrasi bergerak**, lalu merekamnya menjadi video yang
 siap dibagikan.
 
-> Dibangun dengan anggaran **Rp 0,-**: seluruh proses inti (ekstraksi dokumen, penyusunan slide, avatar, sampai
-> perekaman video) berjalan di peramban. Tidak ada API berbayar. Ketika proyek mulai menghasilkan, mesin avatar
-> dapat diganti ke penyedia pihak ketiga tanpa mengubah alur kerja.
+> Ekstraksi dokumen, penyusunan slide, avatar 3D dengan lipsync, sampai perekaman video berjalan langsung
+> di peramban.
 
 | Avatar ilustrasi | Slide otomatis |
 | --- | --- |
@@ -42,7 +41,7 @@ siap dibagikan.
   — dilengkapi prompt lengkap untuk membuat karakter baru ([docs/AVATAR_PROMPTS.md](docs/AVATAR_PROMPTS.md))
 - 6 karakter ilustrasi canvas (bob, short, ponytail, bun, curly, hijab) yang berkedip, menoleh, dan menggerakkan mulut
 - 4 ekspresi: hangat, ramah, fokus, formal
-- Digambar murni dengan Canvas 2D — 60 fps, tanpa dependensi AI, tanpa biaya
+- Digambar murni dengan Canvas 2D — 60 fps, tanpa dependensi AI
 - Posisi avatar kontekstual: besar di sampul, kecil di sudut pada slide isi
 
 **Tampilan**
@@ -147,4 +146,4 @@ untuk metering bila nanti ada fitur berbayar.
 
 ---
 
-© LSI Enterprise. Dibuat dengan dana Rp 0,- dan tanpa kompromi pada hasil.
+© LSI Enterprise. Dibuat tanpa kompromi pada hasil.
