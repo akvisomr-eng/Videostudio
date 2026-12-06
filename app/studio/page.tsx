@@ -277,7 +277,23 @@ function StudioInner() {
             const deck = (decks || [])[0];
             if (deck) {
               const { data: sl } = await sb.from("slides").select("*").eq("deck_id", deck.id).order("position");
-              setSlides((sl || []) as Slide[]);
+              // `meta` menyimpan video/scene/animasi/hotspot — tanpa digabung di
+              // sini, membuka proyek dari Locker kehilangan fitur-fitur tersebut.
+              setSlides(
+                ((sl || []) as any[]).map((row) => {
+                  const meta = row.meta && typeof row.meta === "object" ? row.meta : {};
+                  return {
+                    ...row,
+                    video: meta.video || null,
+                    scene: meta.scene || null,
+                    motion: meta.motion || undefined,
+                    bookMotion: meta.bookMotion || undefined,
+                    pageKind: meta.pageKind || undefined,
+                    hotspots: meta.hotspots || undefined,
+                    hotspotCues: meta.hotspotCues || undefined,
+                  } as Slide;
+                })
+              );
             }
             const { data: sr } = await sb.from("sources").select("*").eq("project_id", pr.id).order("created_at");
             setSources((sr || []) as Source[]);
@@ -295,6 +311,13 @@ function StudioInner() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // deck hasil "Salin" di Locker: tempel otomatis bila workspace masih kosong
+  useEffect(() => {
+    if (!ready || slides.length) return;
+    pasteCopiedDeck();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready]);
 
   /* daftar suara perangkat */
   useEffect(() => {
@@ -701,6 +724,36 @@ function StudioInner() {
       return;
     }
     await buildDeck(text, sources);
+  }
+
+  /**
+   * Tempel isi presentasi hasil "Salin" di Locker sebagai deck baru.
+   * Tanpa ini, tombol salin di Locker hanya menumpuk data tanpa cara memakainya.
+   */
+  async function pasteCopiedDeck(): Promise<boolean> {
+    let raw: string | null = null;
+    try {
+      raw = sessionStorage.getItem("vs_copy_slides");
+    } catch {
+      return false;
+    }
+    if (!raw) return false;
+    try {
+      const list = JSON.parse(raw) as Slide[];
+      if (!Array.isArray(list) || !list.length) return false;
+      const fresh = list.map((s, i) => ({ ...s, id: `cp_${Date.now()}_${i}`, position: i }));
+      setSlides(fresh);
+      setActive(0);
+      setTab("slide");
+      sessionStorage.removeItem("vs_copy_slides");
+      toast.push(
+        `${fresh.length} slide ditempel dari Locker. Simpan sebagai proyek baru agar permanen.`,
+        "info"
+      );
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   async function saveNow() {

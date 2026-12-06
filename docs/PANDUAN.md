@@ -159,6 +159,35 @@ Di **Studio buku**, kolom kiri adalah struktur buku:
 - **Hapus** meminta konfirmasi; pembatalan tersedia lewat tombol **Undo** di
   bilah atas. Buku selalu menyisakan minimal dua halaman (sampul & penutup).
 
+### Locker proyek (riwayat berkas)
+`/locker` (tautan juga di beranda, dashboard, dan Studio buku) memuat semua yang
+pernah dibuat dalam satu daftar:
+
+| kolom | isi |
+| --- | --- |
+| Judul | nama buku/presentasi |
+| Tentang | ringkasan singkat (dari subjudul, ringkasan guru, atau judul bab pertama) |
+| Dibuat | tanggal pertama dibuat (tidak berubah saat disimpan ulang) |
+| Diubah | kapan terakhir diubah ("2 jam lalu") |
+| Isi | jumlah halaman/slide + jumlah kata naskah |
+| Video | total durasi + ukuran data (KB/MB) |
+| Sumber | nama berkas PDF/DOCX asal, jenjang, mata pelajaran, status |
+
+Daftar bisa dicari, disaring (buku/presentasi), dan diurutkan: terakhir diubah,
+**tanggal dibuat**, judul A–Z, ukuran berkas, atau durasi video. Setiap baris bisa
+**dibuka, disalin, diunduh sebagai JSON, atau dihapus permanen** (dengan konfirmasi).
+
+### Menghapus buku & halaman
+- **Hapus buku**: tombol merah *Hapus buku* di bilah atas Studio buku → konfirmasi,
+  plus pintasan *Unduh JSON dulu*. Buku dikeluarkan dari perangkat dan rak buku.
+  Tombol hapus per buku juga ada di rak buku `/buku` dan di Locker.
+- **Hapus halaman**: ikon tempat sampah per halaman di daftar struktur, atau
+  tombol *Hapus* berlabel di kepala editor halaman. **Sampul dan penutup kini boleh
+  dihapus** — sebelumnya keduanya dikunci karena aturan lama "minimal dua
+  halaman", sehingga tombol hapus terasa tidak berfungsi. Yang tetap dilindungi
+  hanya halaman terakhir (buku tidak boleh kosong), dan setiap penghapusan bisa
+  dibatalkan lewat **Undo**.
+
 ### Mengedit naskah avatar
 Naskah ada di tab pertama editor halaman, **Naskah**:
 

@@ -9,7 +9,9 @@ import {
   ChevronRight,
   Clock,
   FileText,
+  FolderOpen,
   Layers,
+  Trash2,
   Sparkles,
   UploadCloud,
 } from "lucide-react";
@@ -18,7 +20,14 @@ import { BookStudio } from "@/components/BookStudio";
 import { Progress, Spinner, useToast } from "@/components/ui";
 import { generateBook, isEarlyLevel } from "@/lib/book/generate";
 import { visibleDuration, bookChapters, type Book } from "@/lib/book/types";
-import { listShelf, loadBookById, readActiveBook, saveActiveBook, type ShelfEntry } from "@/lib/book/store";
+import {
+  listShelf,
+  loadBookById,
+  readActiveBook,
+  removeFromShelf,
+  saveActiveBook,
+  type ShelfEntry,
+} from "@/lib/book/store";
 import { extractFromFile, guessKind } from "@/lib/ingest";
 import { AVATAR_PRESETS } from "@/lib/avatar";
 import { PIXAR_AVATARS } from "@/lib/pixar";
@@ -203,6 +212,9 @@ function BukuInner() {
               </button>
             ))}
           </div>
+          <Link href="/locker" className="btn-ghost !px-2.5 !py-1.5 text-xs" title="Lihat semua buku & presentasi">
+            <FolderOpen size={13} /> Locker
+          </Link>
           <button
             onClick={() => {
               setBook(null);
@@ -244,31 +256,52 @@ function BukuInner() {
         dengan video pembelajaran di setiap halaman.
       </p>
 
-      {shelf.length > 1 && (
+      {shelf.length > 0 && (
         <section className="mt-4 rounded-2xl border border-white/10 bg-ink-900/50 p-3">
           <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Rak buku ({shelf.length})</p>
           <div className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
             {shelf.slice(0, 6).map((b) => (
-              <button
+              <div
                 key={b.id}
-                onClick={() => {
-                  const loaded = loadBookById(b.id);
-                  if (!loaded) {
-                    push("Buku itu tidak ditemukan di perangkat ini.", "err");
-                    return;
-                  }
-                  setBook(loaded);
-                  setMode("baca");
-                }}
-                className="rounded-xl border border-white/10 bg-white/[0.02] px-3 py-2 text-left transition hover:border-brand-500/40 hover:bg-brand-500/5"
+                className="group relative rounded-xl border border-white/10 bg-white/[0.02] transition hover:border-brand-500/40 hover:bg-brand-500/5"
               >
-                <p className="truncate text-[11px] font-semibold text-slate-200">{b.title}</p>
-                <p className="text-[10px] text-slate-500">
-                  {b.pages} halaman{b.level ? ` · ${b.level}` : ""}
-                  {b.subject ? ` · ${b.subject}` : ""}
-                </p>
-                <p className="text-[10px] text-slate-600">{new Date(b.updatedAt).toLocaleDateString("id-ID")}</p>
-              </button>
+                <button
+                  onClick={() => {
+                    const loaded = loadBookById(b.id);
+                    if (!loaded) {
+                      push("Buku itu tidak ditemukan di perangkat ini.", "err");
+                      return;
+                    }
+                    setBook(loaded);
+                    setMode("baca");
+                  }}
+                  className="w-full px-3 py-2 pr-9 text-left"
+                >
+                  <p className="truncate text-[11px] font-semibold text-slate-200">{b.title}</p>
+                  {b.about && <p className="line-clamp-1 text-[10px] text-slate-500">{b.about}</p>}
+                  <p className="text-[10px] text-slate-500">
+                    {b.pages} halaman{b.level ? ` · ${b.level}` : ""}
+                    {b.subject ? ` · ${b.subject}` : ""}
+                  </p>
+                  <p className="text-[10px] text-slate-600">
+                    dibuat {new Date(b.createdAt || b.updatedAt).toLocaleDateString("id-ID")} · diubah{" "}
+                    {new Date(b.updatedAt).toLocaleDateString("id-ID")}
+                  </p>
+                </button>
+                <button
+                  onClick={() => {
+                    if (!confirm(`Hapus buku “${b.title}” dari perangkat ini?`)) return;
+                    removeFromShelf(b.id);
+                    setShelf(listShelf());
+                    if (book?.id === b.id) setBook(null);
+                    push("Buku dihapus dari rak.", "ok");
+                  }}
+                  className="absolute right-1.5 top-1.5 rounded p-1 text-slate-500 hover:bg-rose-500/15 hover:text-rose-300"
+                  title="Hapus buku ini"
+                >
+                  <Trash2 size={11} />
+                </button>
+              </div>
             ))}
           </div>
         </section>

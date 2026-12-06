@@ -11,6 +11,7 @@ import {
   Download,
   FileText,
   Film,
+  FolderOpen,
   Globe2,
   Hand,
   Image as ImageIcon,
@@ -292,6 +293,33 @@ export default function PanduanPage() {
             Tangkapan nyata dari renderer: apel memantul pada detik ke-4 halaman, lalu kembali tenang. Pratinjau di
             editor, pemutar buku, dan rekaman video memakai perhitungan yang sama.
           </p>
+        </section>
+
+        {/* locker & hapus */}
+        <section className="card mt-3 p-5">
+          <p className="mb-2 flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.16em] text-slate-400">
+            <FolderOpen size={13} /> Locker proyek & menghapus
+          </p>
+          <p className="max-w-3xl text-sm leading-relaxed text-slate-300">
+            <Link href="/locker" className="text-brand-300 underline">Locker</Link> memuat semua yang pernah dibuat —
+            buku pelajaran dan presentasi — dengan keterangan berkasnya: <span className="text-brand-300">tentang</span>,
+            tanggal dibuat, terakhir diubah, jumlah halaman/slide, durasi video, dan ukuran data. Bisa dicari, diurutkan
+            (terakhir diubah, tanggal dibuat, judul, ukuran, durasi), dibuka, disalin, diekspor, dan dihapus.
+          </p>
+          <ul className="mt-3 grid gap-1.5 sm:grid-cols-2">
+            {[
+              "Hapus buku: tombol “Hapus buku” di Studio buku (dengan konfirmasi + opsi unduh JSON dulu)",
+              "Hapus halaman dari daftar struktur (ikon tempat sampah per halaman) — sampul & penutup kini boleh dihapus",
+              "Minimal satu halaman tetap dilindungi; penghapusan bisa dibatalkan dengan Undo",
+              "Rak buku di /buku juga punya tombol hapus per buku",
+              "Hapus presentasi dari Locker (data di akun/Storage ikut terhapus)",
+            ].map((t) => (
+              <li key={t} className="flex items-start gap-2 text-[12px] leading-relaxed text-slate-400">
+                <CheckCircle2 size={13} className="mt-0.5 shrink-0 text-brand-300/80" />
+                <span>{t}</span>
+              </li>
+            ))}
+          </ul>
         </section>
 
         {/* video */}

@@ -48,12 +48,12 @@ import { BookPageEditor } from "@/components/BookPageEditor";
 import { BookAgentsPanel } from "@/components/BookAgentsPanel";
 import { bookChanges } from "@/lib/agents/book";
 import { Progress, Spinner, useToast } from "@/components/ui";
-import { composeBook, composeSlide, preloadBookImages } from "@/lib/book/compose";
+import { canDeletePage, composeBook, composeSlide, preloadBookImages, removePage } from "@/lib/book/compose";
 import { renderPagePng } from "@/lib/book/render";
 import { bookFileBase } from "@/lib/book/video";
 import { buildTeachingPackage, parseBookJson } from "@/lib/book/package";
 import { BOOK_KIND_LABEL, type Book, type BookPage, type BookRevision } from "@/lib/book/types";
-import { saveActiveBook } from "@/lib/book/store";
+import { loadBookById, removeFromShelf, saveActiveBook } from "@/lib/book/store";
 import { estimateSpeechDuration } from "@/lib/book/timing";
 import { narrationForPage, isEarlyLevel } from "@/lib/book/narrate";
 
@@ -72,6 +72,7 @@ export function BookStudio({ initial, onExit }: { initial: Book; onExit: () => v
   const fileRef = useRef<HTMLInputElement | null>(null);
   const [collapsedChapters, setCollapsedChapters] = useState<string[]>([]);
   const [plusKind, setPlusKind] = useState<BookPage["kind"]>("materi");
+  const [confirmWipe, setConfirmWipe] = useState(false);
 
   // gambar dimuat lebih dulu supaya pratinjau tidak berkedip kosong
   useEffect(() => {
@@ -165,13 +166,35 @@ export function BookStudio({ initial, onExit }: { initial: Book; onExit: () => v
   }
 
   function deletePage(index: number) {
-    if (book.pages.length <= 2) {
-      push("Buku minimal harus punya dua halaman (sampul & penutup).", "err");
+    const check = canDeletePage(book, index);
+    if (!check.ok) {
+      push(check.reason || "Halaman tidak bisa dihapus.", "err");
       return;
     }
-    const pages = book.pages.filter((_, i) => i !== index);
-    snapshot(composeBook({ ...book, pages }));
-    setSelected(Math.max(0, Math.min(index, pages.length - 1)));
+    // `removePage` menyusun ulang posisi & slide; tombol Undo tetap tersedia.
+    snapshot(removePage(book, index));
+    setSelected(Math.max(0, Math.min(index, book.pages.length - 2)));
+    push(`Halaman ${index + 1} dihapus. Bisa dibatalkan dengan Undo.`, "ok");
+  }
+
+  /** Hapus seluruh presentasi/buku (dari rak buku & perangkat). */
+  function deleteBook() {
+    if (!confirmWipe) {
+      setConfirmWipe(true);
+      return;
+    }
+    removeFromShelf(book.id);
+    try {
+      if (localStorage.getItem("vs_book_v1") && loadBookById(book.id)?.id === book.id) {
+        // jangan biarkan "buku aktif" menunjuk ke data yang sudah dihapus
+        localStorage.removeItem("vs_book_v1");
+      }
+    } catch {
+      /* penyimpanan perangkat tidak tersedia */
+    }
+    setConfirmWipe(false);
+    push("Buku dihapus dari perangkat ini. Anda bisa membuat buku baru.", "ok");
+    onExit();
   }
 
   function duplicatePage(index: number) {
@@ -435,6 +458,13 @@ export function BookStudio({ initial, onExit }: { initial: Book; onExit: () => v
             <Film size={13} /> Paket + PNG
           </button>
           <button
+            onClick={() => setConfirmWipe((v) => !v)}
+            className="btn-ghost !px-2.5 !py-1.5 text-[11px] text-rose-200"
+            title="Hapus seluruh buku ini dari perangkat"
+          >
+            <Trash2 size={13} /> Hapus buku
+          </button>
+          <button
             onClick={save}
             className={clsx(
               "!px-3 !py-1.5 text-[11px] font-semibold",
@@ -446,6 +476,29 @@ export function BookStudio({ initial, onExit }: { initial: Book; onExit: () => v
           </button>
         </div>
       </div>
+
+      {confirmWipe && (
+        <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-3 py-2">
+          <p className="text-[11px] font-semibold text-rose-100">
+            Hapus seluruh buku “{book.title}” ({book.pages.length} halaman)?
+          </p>
+          <p className="mt-0.5 text-[10px] leading-relaxed text-rose-100/75">
+            Buku beserta semua halaman, gambar, dan naskahnya dikeluarkan dari perangkat &amp; rak buku. Unduh JSON
+            lebih dulu bila masih ingin menyimpannya sebagai berkas.
+          </p>
+          <div className="mt-1.5 flex flex-wrap gap-1.5">
+            <button onClick={deleteBook} className="rounded-md bg-rose-500 px-2.5 py-1 text-[11px] font-semibold text-white">
+              Ya, hapus seluruh buku
+            </button>
+            <button onClick={exportJson} className="rounded-md border border-white/20 px-2.5 py-1 text-[11px] text-slate-200">
+              Unduh JSON dulu
+            </button>
+            <button onClick={() => setConfirmWipe(false)} className="rounded-md border border-white/15 px-2.5 py-1 text-[11px] text-slate-300">
+              Batal
+            </button>
+          </div>
+        </div>
+      )}
 
       {busy && (
         <div className="rounded-xl border border-white/10 bg-ink-900/60 px-3 py-2">

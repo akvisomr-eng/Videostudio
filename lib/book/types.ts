@@ -130,6 +130,8 @@ export type Book = {
 };
 
 export type BookSettings = {
+  /** ringkasan singkat untuk rak/Locker ("tentang") */
+  about?: string;
   /** brand/instansi di footer halaman & sampul */
   organization?: string;
   /** kode mata pelajaran / kode buku, mis. "BIO-11-A" */

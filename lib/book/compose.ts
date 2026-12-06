@@ -101,6 +101,27 @@ export function composeBook(book: Book): Book {
   };
 }
 
+/**
+ * Apakah halaman ini boleh dihapus?
+ *
+ * Aturan: buku minimal punya **satu** halaman. Sampul/penutup boleh dihapus —
+ * dulu keduanya dikunci keras ("minimal harus punya dua halaman"), sehingga
+ * guru yang ingin membuang halaman kosong tidak bisa melakukannya dan
+ * mengira tombol hapus rusak.
+ */
+export function canDeletePage(book: Book, index: number): { ok: boolean; reason?: string } {
+  if (index < 0 || index >= book.pages.length) return { ok: false, reason: "Halaman tidak ditemukan." };
+  if (book.pages.length <= 1)
+    return { ok: false, reason: "Buku harus punya minimal satu halaman. Tambahkan halaman lain dulu." };
+  return { ok: true };
+}
+
+/** Hapus satu halaman tanpa menyentuh halaman lain (dipakai UI & uji). */
+export function removePage(book: Book, index: number): Book {
+  if (!canDeletePage(book, index).ok) return book;
+  return composeBook({ ...book, pages: book.pages.filter((_, i) => i !== index) });
+}
+
 /** Muat gambar sekali per URL, dengan cache; resolve selalu (tidak pernah throw). */
 const imgCache = new Map<string, HTMLImageElement>();
 export function loadImage(url: string): Promise<HTMLImageElement | null> {

@@ -23,6 +23,8 @@ import { speechSeconds, estimateSpeechDuration } from "../lib/book/timing.ts";
 import { shouldAdvance, isVoiceDead, neededSlideSeconds } from "../lib/playback.ts";
 import { bookSrt } from "../lib/book/video.ts";
 import { promptToEffect, hotspotFrame } from "../lib/book/hotspot.ts";
+import { canDeletePage, removePage } from "../lib/book/compose.ts";
+import { aboutOf } from "../lib/book/store.ts";
 
 let failed = 0;
 const ok = (cond, label, extra = "") => {
@@ -301,6 +303,27 @@ console.log("11. Penyuntingan struktur & naskah manual");
 }
 
 
+
+
+console.log("12. Hapus halaman / hapus buku");
+{
+  const book = generateBook(SRC, opts({ level: "SMP" }));
+  // dulu sampul & penutup dikunci: "minimal harus punya dua halaman"
+  ok(canDeletePage(book, 0).ok, "sampul boleh dihapus");
+  ok(canDeletePage(book, book.pages.length - 1).ok, "penutup boleh dihapus");
+  const removed = removePage(book, 1);
+  ok(removed.pages.length === book.pages.length - 1, "satu halaman benar-benar hilang");
+  ok(removed.pages.every((p, i) => p.position === i && p.slide.position === i), "posisi & slide dirapikan");
+  const single = { ...book, pages: book.pages.slice(0, 1) };
+  ok(!canDeletePage(single, 0).ok, "halaman terakhir dilindungi");
+  ok(removePage(single, 0).pages.length === 1, "data tidak rusak saat ditolak");
+  ok(!canDeletePage(book, -1).ok && !canDeletePage(book, 99).ok, "indeks di luar rentang ditolak");
+
+  // keterangan berkas di rak/Locker
+  const entryAbout = aboutOf({ ...book, subtitle: "Buku tentang ekosistem sawah." });
+  ok(entryAbout.includes("ekosistem"), "kolom 'tentang' memakai subjudul");
+  ok(aboutOf({ ...book, subtitle: undefined, settings: {} }).length > 5, "ringkasan cadangan tersedia");
+}
 
 console.log(failed ? `\n${failed} GAGAL` : "\nsemua lulus");
 process.exit(failed ? 1 : 0);

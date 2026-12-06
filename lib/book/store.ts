@@ -25,6 +25,18 @@ export type ShelfEntry = {
   level?: string;
   pages: number;
   updatedAt: string;
+  /** ringkasan singkat buku ("tentang") — dari subjudul/ringkasan guru */
+  about?: string;
+  /** kapan pertama dibuat (untuk kolom "dibuat") */
+  createdAt?: string;
+  /** nama berkas sumber (PDF/DOCX) bila buku dibuat dari unggahan */
+  sourceName?: string;
+  /** durasi video total (detik) */
+  durationSec?: number;
+  /** jumlah kata naskah */
+  words?: number;
+  /** jumlah halaman yang disembunyikan */
+  hiddenPages?: number;
 };
 
 export function readActiveBook(): Book | null {
@@ -57,6 +69,26 @@ export function saveActiveBook(book: Book): { ok: boolean; error?: string } {
   }
 }
 
+/** Ringkasan satu kalimat untuk kolom "tentang" di rak buku. */
+export function aboutOf(book: Book): string {
+  const raw =
+    (book.settings as any)?.about ||
+    book.subtitle ||
+    book.pages.find((p) => p.kind === "materi" && p.subtitle)?.subtitle ||
+    book.pages.find((p) => p.kind === "materi")?.body[0] ||
+    "";
+  const text = String(raw).replace(/\s+/g, " ").trim();
+  if (!text) {
+    const topics = book.pages
+      .filter((p) => p.kind === "materi")
+      .map((p) => p.title)
+      .filter(Boolean)
+      .slice(0, 3);
+    return topics.length ? `Membahas ${topics.join(", ")}.` : "Belum ada ringkasan.";
+  }
+  return text.length > 160 ? `${text.slice(0, 157)}…` : text;
+}
+
 export function listShelf(): ShelfEntry[] {
   try {
     const raw = localStorage.getItem(SHELF);
@@ -69,6 +101,7 @@ export function listShelf(): ShelfEntry[] {
 
 export function saveToShelf(book: Book) {
   try {
+    const shown = book.pages.filter((p) => !p.hidden);
     const entry: ShelfEntry = {
       id: book.id,
       title: book.title,
@@ -76,8 +109,18 @@ export function saveToShelf(book: Book) {
       level: book.level,
       pages: book.pages.length,
       updatedAt: new Date().toISOString(),
+      createdAt: book.createdAt,
+      about: aboutOf(book),
+      sourceName: book.sourceName,
+      durationSec: Math.round(shown.reduce((n, p) => n + (p.durationSec || 0), 0)),
+      words: shown.reduce((n, p) => n + p.narration.split(/\s+/).filter(Boolean).length, 0),
+      hiddenPages: book.pages.length - shown.length,
     };
     const rest = listShelf().filter((b) => b.id !== book.id);
+    const prev = listShelf().find((b) => b.id === book.id);
+    // tanggal dibuat dipertahankan: tanpa ini, "dibuat" berubah jadi terakhir
+    // disimpan setiap kali guru menekan Simpan.
+    if (prev?.createdAt && !entry.createdAt) entry.createdAt = prev.createdAt;
     localStorage.setItem(SHELF, JSON.stringify([entry, ...rest].slice(0, 40)));
   } catch {
     /* rak buku bersifat tambahan — jangan gagalkan penyimpanan utama */
