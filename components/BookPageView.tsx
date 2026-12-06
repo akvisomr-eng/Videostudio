@@ -1,6 +1,7 @@
 "use client";
 
 import clsx from "clsx";
+import { BookHotspotImage } from "@/components/BookHotspotImage";
 import type { Book, BookPage } from "@/lib/book/types";
 import { BOOK_KIND_LABEL } from "@/lib/book/types";
 
@@ -74,6 +75,18 @@ export function BookPageView({
           <>
             <h1 className="text-xl font-bold leading-snug text-white sm:text-2xl">{page.title}</h1>
             {page.subtitle && <p className="mt-1 text-xs text-slate-400">{page.subtitle}</p>}
+
+            {/* gambar halaman: bisa disentuh bila ada hotspot (buku interaktif) */}
+            {page.image?.url && (
+              <BookHotspotImage
+                url={page.image.url}
+                caption={page.image.caption}
+                hotspots={page.hotspots}
+                accent={accent}
+                lang={book.language}
+                className="mt-3"
+              />
+            )}
 
             {page.body.map((par, i) => (
               <p key={i} className="mt-3 text-[13px] leading-relaxed text-slate-300">

@@ -22,6 +22,7 @@ import { narrationForPage } from "../lib/book/narrate.ts";
 import { speechSeconds, estimateSpeechDuration } from "../lib/book/timing.ts";
 import { shouldAdvance, isVoiceDead, neededSlideSeconds } from "../lib/playback.ts";
 import { bookSrt } from "../lib/book/video.ts";
+import { promptToEffect, hotspotFrame } from "../lib/book/hotspot.ts";
 
 let failed = 0;
 const ok = (cond, label, extra = "") => {
@@ -228,6 +229,50 @@ for (const n of [3, 7, 9, 15]) {
   const toc = b.pages.filter((p) => p.kind === "daftar-isi");
   const listed = toc.reduce((k, p) => k + p.points.length, 0);
   ok(listed === n, `${n} bab tercantum semua (${toc.length} halaman daftar isi)`);
+}
+
+
+/* ------------------------------------------------------------------ */
+console.log("10. Buku interaktif: titik sentuh & animasi");
+{
+  const book = generateBook(SRC, opts({ level: "SD kelas 4-6" }));
+  const page = book.pages.find((p) => p.kind === "materi");
+  page.image = { url: "data:image/png;base64,AAAA", caption: "Apel" };
+  page.hotspots = [
+    { id: "h1", label: "Apel", x: 50, y: 50, size: 30, effect: "bounce", ms: 1000 },
+    { id: "h2", label: "Daun", x: 70, y: 30, size: 20, effect: "float", ms: 1200 },
+  ];
+
+  const p1 = promptToEffect("apel memantul pelan");
+  ok(p1.effect === "bounce" && p1.ms === 1500, `prompt "memantul pelan" → ${p1.effect} ${p1.ms}ms`);
+  ok(promptToEffect("putar cepat 0,5 detik").effect === "spin", "prompt putar → spin");
+  ok(promptToEffect("").matched === false, "prompt kosong jatuh ke template aman");
+
+  const res = runBookAgents(book);
+  const after = res.book.pages.find((p) => p.id === page.id);
+  ok(after.hotspotCues?.length === 2, `cue diisi untuk 2 titik sentuh (${JSON.stringify(after.hotspotCues)})`);
+  ok((after.hotspotCues || []).every((c) => c > 0 && c < after.durationSec), "semua cue di dalam durasi halaman");
+  ok(res.log.some((l) => l.agent === "interaktif"), "agen interaktif muncul di log");
+  ok(!!after.slide.hotspots?.length, "hotspot ikut terpasang di slide (bisa direkam)");
+
+  const book2 = generateBook(SRC, opts({ level: "SMP" }));
+  const page2 = book2.pages.find((p) => p.kind === "materi");
+  page2.hotspots = [{ id: "x", label: "tanpa gambar", x: 40, y: 40, size: 20, effect: "pop", ms: 800 }];
+  const after2 = runBookAgents(book2).book.pages.find((p) => p.id === page2.id);
+  ok(!after2.hotspots?.length && !after2.slide.hotspots?.length, "hotspot tanpa gambar dibersihkan (tidak jadi data mati)");
+
+  const book3 = generateBook(SRC, opts({ level: "SMP" }));
+  const page3 = book3.pages.find((p) => p.kind === "materi");
+  page3.image = { url: "data:image/png;base64,AAAA" };
+  page3.hotspots = [{ id: "z", label: "objek", x: 30, y: 30, size: 25, effect: "spin", ms: 900 }];
+  page3.hotspotCues = [999];
+  const after3 = runBookAgents(book3).book.pages.find((p) => p.id === page3.id);
+  ok((after3.hotspotCues || [])[0] < after3.durationSec, "cue di luar durasi diperbaiki otomatis");
+
+  const f1 = hotspotFrame("bounce", 450, 900);
+  const f2 = hotspotFrame("bounce", 450, 900);
+  ok(JSON.stringify(f1) === JSON.stringify(f2), "animasi deterministik (pratinjau = rekaman)");
+  ok(hotspotFrame("pop", 0, 900).scale === 1, "animasi mulai dari gambar asli");
 }
 
 console.log(failed ? `\n${failed} GAGAL` : "\nsemua lulus");

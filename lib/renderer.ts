@@ -3,7 +3,7 @@ import { customAvatarURL, getPixarAvatar, isPixarAvatar, isCustomAvatar, openMou
 import { PRESET_LANDMARKS } from "./face";
 import { drawPortrait } from "./portrait";
 import { makeFaceFrame } from "./facefx";
-import type { AvatarConfig, Bullet, ChartSpec, Slide, Theme } from "./types";
+import type { AvatarConfig, Bullet, ChartSpec, Slide, SlideMotion, Theme } from "./types";
 
 /** Ruang koordinat virtual (16:9). Semua layout digambar relatif ke sini. */
 export const VW = 1600;
@@ -796,6 +796,80 @@ export class SlideRenderer {
    * Halaman bergambar penuh (sampul/penutup buku): gambar mengisi kanvas dengan
    * lapisan gelap agar judul tetap terbaca, plus tanda tangan instansi.
    */
+  /**
+   * Gambar potongan gambar halaman yang sedang beranimasi (buku interaktif).
+   *
+   * Caranya: potong area di sekitar titik sentuh dari gambar asli, lalu gambar
+   * potongan itu kembali di posisi yang sama dengan skala/rotasi/geser dari
+   * frame animasi. Hasilnya objek terlihat "hidup" tanpa mengubah sisa gambar.
+   *
+   * Batas area dipotong dengan `clip` bulat sehingga tepinya tidak terlihat
+   * sebagai kotak — penting karena potongan ini menutupi gambar di bawahnya.
+   */
+  private drawHotspotPatch(
+    ctx: CanvasRenderingContext2D,
+    img: CanvasImageSource,
+    natW: number,
+    natH: number,
+    box: { x: number; y: number; w: number; h: number; radius: number },
+    hs: NonNullable<SlideMotion["hotspot"]>,
+    accent: string
+  ) {
+    // geometri objek (cover di dalam box, sama seperti gambar dasar)
+    const coverScale = Math.max(box.w / natW, box.h / natH);
+    const drawnW = natW * coverScale;
+    const drawnH = natH * coverScale;
+    const offX = box.x + (box.w - drawnW) / 2;
+    const offY = box.y + (box.h - drawnH) / 2;
+
+    const cx = box.x + (hs.x / 100) * box.w;
+    const cy = box.y + (hs.y / 100) * box.h;
+    const r = Math.max(18, (hs.size / 100) * box.w * 0.5);
+
+    ctx.save();
+    ctx.beginPath();
+    roundRect(ctx, box.x, box.y, box.w, box.h, box.radius);
+    ctx.clip();
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.clip();
+
+    ctx.translate(cx + hs.dx, cy + hs.dy);
+    if (hs.rotate) ctx.rotate((hs.rotate * Math.PI) / 180);
+    ctx.scale(hs.scale, hs.scale);
+    ctx.translate(-cx, -cy);
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(img, offX, offY, drawnW, drawnH);
+
+    if (hs.glow > 0) {
+      ctx.globalCompositeOperation = "lighter";
+      const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
+      g.addColorStop(0, rgba(accent, 0.55 * hs.glow));
+      g.addColorStop(1, rgba(accent, 0));
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r * 1.15, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalCompositeOperation = "source-over";
+    }
+    ctx.restore();
+
+    // cincin sorotan: memberi tahu siswa bahwa area ini bisa disentuh
+    if (hs.label) {
+      ctx.save();
+      ctx.strokeStyle = rgba(accent, 0.75);
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(cx + hs.dx, cy + hs.dy, r * Math.max(1, hs.scale), 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.font = `600 22px ${FONT_STACK}`;
+      ctx.fillStyle = rgba(accent, 0.95);
+      const label = wrap(ctx, hs.label, Math.max(120, r * 3), 1)[0] || "";
+      if (label) ctx.fillText(label, cx - Math.min(r, 80), cy + r * Math.max(1, hs.scale) + 30);
+      ctx.restore();
+    }
+  }
+
   private drawFullImagePage(ctx: CanvasRenderingContext2D, s: Slide, o: RenderOptions, a: number) {
     const accent = o.theme.accent;
     const m = s.motion || {};
@@ -810,6 +884,18 @@ export class SlideRenderer {
       const dy = (VH - h) / 2 + (m.dy || 0);
       ctx.imageSmoothingQuality = "high";
       ctx.drawImage(img, dx, dy, w, h);
+      // hotspot: gambar potongan objek yang beranimasi di atas gambar dasar
+      if (m.hotspot) {
+        this.drawHotspotPatch(
+          ctx,
+          img,
+          img.naturalWidth,
+          img.naturalHeight,
+          { x: dx, y: dy, w, h, radius: 0 },
+          m.hotspot,
+          accent
+        );
+      }
       // lapisan gelap bertingkat supaya teks selalu kontras (juga untuk foto terang)
       const g = ctx.createLinearGradient(0, 0, VW * 0.85, 0);
       g.addColorStop(0, "rgba(4,10,18,0.92)");
@@ -883,6 +969,18 @@ export class SlideRenderer {
         ctx.clip();
         ctx.imageSmoothingQuality = "high";
         ctx.drawImage(img, dx, dy, dw, dh);
+        // hotspot pada panel gambar (halaman materi bergambar)
+        if (m.hotspot) {
+          this.drawHotspotPatch(
+            ctx,
+            img,
+            img.naturalWidth,
+            img.naturalHeight,
+            { x: boxX, y: boxY, w: boxW, h: boxH, radius: 24 },
+            m.hotspot,
+            accent
+          );
+        }
         // tepi lembut saat halaman baru dibuka
         if (reveal < 1) {
           const g = ctx.createLinearGradient(boxX, boxY, boxX + boxW, boxY);
@@ -1130,16 +1228,52 @@ export class SlideRenderer {
 
   private getImage(src: string): HTMLImageElement | null {
     if (typeof window === "undefined") return null;
-    let img = (this as any)._imgCache?.get(src) as HTMLImageElement | undefined;
-    if (!img) {
-      if (!(this as any)._imgCache) (this as any)._imgCache = new Map();
-      img = new Image();
-      img.crossOrigin = "anonymous";
-      img.src = src;
-      (this as any)._imgCache.set(src, img);
-    }
-    return img;
+    return sharedImage(src);
   }
+}
+
+/**
+ * Cache gambar TINGKAT MODUL.
+ *
+ * Dulu cache disimpan per instance `SlideRenderer`. Setiap PNG diekspor dengan
+ * instance baru, jadi gambar halaman selalu belum termuat saat frame pertama
+ * digambar — hasilnya panel gambar kosong ("Apel merah" dengan kotak putus-putus)
+ * pada paket ajar dan thumbnail, padahal di peramban videonya normal.
+ */
+const IMAGE_CACHE = new Map<string, HTMLImageElement>();
+
+function sharedImage(src: string): HTMLImageElement {
+  let img = IMAGE_CACHE.get(src);
+  if (!img) {
+    img = new Image();
+    img.crossOrigin = "anonymous";
+    img.src = src;
+    IMAGE_CACHE.set(src, img);
+  }
+  return img;
+}
+
+/**
+ * Muat semua gambar slide lebih dulu (dipakai ekspor PNG & thumbnail).
+ * Resolve selalu — gambar yang gagal tidak boleh menggagalkan ekspor.
+ */
+export async function preloadSlideImages(urls: (string | null | undefined)[]): Promise<void> {
+  if (typeof window === "undefined") return;
+  const list = [...new Set(urls.filter((u): u is string => !!u))];
+  await Promise.all(
+    list.map(
+      (u) =>
+        new Promise<void>((resolve) => {
+          const img = sharedImage(u);
+          if (img.complete) return resolve();
+          const done = () => resolve();
+          img.addEventListener("load", done, { once: true });
+          img.addEventListener("error", done, { once: true });
+          // jaring pengaman: jangan menunggu selamanya
+          setTimeout(done, 4000);
+        })
+    )
+  );
 }
 
 /** render mulut terbuka untuk avatar kustom (data URL lokal) */

@@ -27,8 +27,9 @@ import { narrationForPage, isEarlyLevel, capWords } from "../book/narrate";
 import { estimateSpeechDuration, estimateExerciseDuration, speechSeconds } from "../book/timing";
 import { composeSlide } from "../book/compose";
 import { neededSlideSeconds } from "../playback";
+import { sanitizeHotspots, spreadCues } from "../book/hotspot";
 
-export type BookAgentId = "naskah-buku" | "scene" | "suara-buku" | "sinkron" | "penjaga-buku";
+export type BookAgentId = "naskah-buku" | "scene" | "suara-buku" | "sinkron" | "interaktif" | "penjaga-buku";
 
 export type BookFinding = {
   agent: BookAgentId;
@@ -481,6 +482,40 @@ export function penjagaBuku(
         fix: (b) => ({ ...b, pages: b.pages.map((x) => (x.id === p.id ? { ...x, hidden: true } : x)) }),
       });
     }
+    // buku interaktif: hotspot harus punya gambar dan waktu animasi yang valid
+    const hs = p.hotspots || [];
+    if (hs.length && !p.image?.url) {
+      out.push({
+        agent: "interaktif",
+        severity: "masalah",
+        pageId: p.id,
+        pageNo: no,
+        message: `Halaman ${no}: ada ${hs.length} titik sentuh tetapi gambarnya belum ada — titik tidak akan tampil.`,
+      });
+    }
+    if (hs.length && p.image?.url) {
+      const dur = Math.max(6, p.durationSec || 8);
+      const badCue = hs.filter((_, i) => {
+        const cue = p.hotspotCues?.[i];
+        return !Number.isFinite(cue) || (cue as number) > dur - 0.4;
+      }).length;
+      if (badCue) {
+        out.push({
+          agent: "interaktif",
+          severity: "peringatan",
+          pageId: p.id,
+          pageNo: no,
+          message: `Halaman ${no}: ${badCue} titik sentuh beranimasi di luar durasi halaman (${dur}s).`,
+          fixLabel: `Sebar animasi halaman ${no}`,
+          fix: (b) => ({
+            ...b,
+            pages: b.pages.map((x) =>
+              x.id === p.id ? { ...x, hotspotCues: spreadCues(sanitizeHotspots(x.hotspots), dur) } : x
+            ),
+          }),
+        });
+      }
+    }
     if (p.kind === "materi" && !p.points.length) {
       out.push({
         agent: "penjaga-buku",
@@ -513,6 +548,62 @@ export function penjagaBuku(
   }
 
   return out;
+}
+
+/**
+ * 6. Interaktif: pastikan titik sentuh punya waktu animasi yang masuk akal.
+ *
+ * Tanpa agen ini, hotspot yang dibuat lewat editor bisa tidak pernah beranimasi
+ * di video (cue kosong) atau beranimasi setelah halaman selesai (cue > durasi) —
+ * fitur terlihat ada tetapi tidak bekerja.
+ */
+export function interaktifBuku(book: Book): { book: Book; fixed: number; log: string[] } {
+  let fixed = 0;
+  let added = 0;
+  const pages = book.pages.map((p) => {
+    // titik sentuh hanya bermakna bila ada gambar; tanpa gambar data ini
+    // dibersihkan supaya tidak tersimpan sebagai fitur yang tidak bekerja
+    const hotspots = p.image?.url ? sanitizeHotspots(p.hotspots) : [];
+    if (!hotspots.length) {
+      if (p.hotspots?.length || p.hotspotCues?.length) {
+        // hotspot tanpa gambar tidak bisa digambar — bersihkan agar tidak
+        // tersimpan sebagai data mati
+        fixed += 1;
+        return { ...p, hotspots: undefined, hotspotCues: undefined };
+      }
+      return p;
+    }
+    const dur = Math.max(6, p.durationSec || 8);
+    const raw = p.hotspotCues || [];
+    const needsCue = hotspots.some((_, i) => !Number.isFinite(raw[i]) || raw[i] < 0 || raw[i] > dur - 0.4);
+    let cues: number[];
+    if (needsCue) {
+      cues = hotspots.map((_, i) => {
+        const existing = raw[i];
+        if (Number.isFinite(existing) && existing >= 0 && existing <= dur - 0.4) return existing;
+        added += 1;
+        return spreadCues(hotspots, dur)[i];
+      });
+      fixed += 1;
+    } else {
+      cues = raw.slice(0, hotspots.length);
+    }
+    const changed =
+      hotspots.length !== (p.hotspots?.length || 0) ||
+      cues.length !== (p.hotspotCues?.length || 0) ||
+      cues.some((c, i) => c !== p.hotspotCues?.[i]);
+    return changed ? { ...p, hotspots, hotspotCues: cues } : p;
+  });
+  const total = pages.reduce((n, p) => n + (p.hotspots?.length || 0), 0);
+  return {
+    book: { ...book, pages },
+    fixed,
+    log: [
+      total
+        ? `${total} titik sentuh siap; ${added} waktu animasi diisi otomatis`
+        : "belum ada titik sentuh (buku tetap seperti biasa)",
+    ],
+  };
 }
 
 /* ------------------------------------------------------------------ */
@@ -556,6 +647,12 @@ export function runBookAgents(book: Book, opts: BookAgentOptions = {}): BookAgen
   const n4 = sinkronDurasi(work, seconds);
   n4.log.forEach((m) => log.push({ agent: "sinkron", message: m }));
   work = n4.book;
+
+  // tahap 5 — interaktif (titik sentuh & waktu animasinya)
+  const n5 = interaktifBuku(work);
+  n5.log.forEach((m) => log.push({ agent: "interaktif", message: m }));
+  work = n5.book;
+  if (n5.fixed) work = { ...work, pages: work.pages.map((p, i) => ({ ...p, position: i, slide: composeSlide(p, i) })) };
 
   // hitung ulang durasi bicara setelah final (halaman bisa berubah durasinya)
   const finalSeconds = suaraBuku(work).seconds;

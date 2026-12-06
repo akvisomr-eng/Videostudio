@@ -88,6 +88,23 @@ export function BookStudio({ initial, onExit }: { initial: Book; onExit: () => v
       let merged: BookPage = { ...p, ...patch };
 
       const contentChanged = ["title", "subtitle", "points", "questions", "body"].some((k) => k in patch);
+      // Interaktif: hotspot baru otomatis diberi waktu animasi di video supaya
+      // guru tidak perlu menghitung detiknya sendiri.
+      if (("hotspots" in patch || "image" in patch) && !("hotspotCues" in patch)) {
+        const hs = merged.hotspots;
+        if (hs?.length) {
+          const dur = Math.max(6, merged.durationSec || 8);
+          merged = {
+            ...merged,
+            hotspotCues: hs.map((_, i) => {
+              const at = ((i + 1) / (hs.length + 1)) * Math.max(1, dur - 2);
+              return Math.round(at * 10) / 10;
+            }),
+          };
+        } else if (merged.hotspotCues?.length) {
+          merged = { ...merged, hotspotCues: undefined };
+        }
+      }
       const narrationEdited = "narration" in patch;
 
       if (contentChanged && !narrationEdited) {
@@ -264,7 +281,9 @@ export function BookStudio({ initial, onExit }: { initial: Book; onExit: () => v
     const sec = shown.reduce((n, p) => n + (p.durationSec || 0), 0);
     const words = shown.reduce((n, p) => n + p.narration.split(/\s+/).filter(Boolean).length, 0);
     const withImage = shown.filter((p) => p.image?.url).length;
-    return { pages: shown.length, hidden: book.pages.length - shown.length, sec, words, withImage };
+    const interactive = shown.filter((p) => p.hotspots?.length).length;
+    const hotspots = shown.reduce((n, p) => n + (p.hotspots?.length || 0), 0);
+    return { pages: shown.length, hidden: book.pages.length - shown.length, sec, words, withImage, interactive, hotspots };
   }, [book]);
 
   const issues = useMemo(() => {
@@ -304,6 +323,7 @@ export function BookStudio({ initial, onExit }: { initial: Book; onExit: () => v
           <p className="truncate text-xs font-semibold text-white">{book.title}</p>
           <p className="text-[10px] text-slate-500">
             {stats.pages} halaman · {Math.floor(stats.sec / 60)}m {stats.sec % 60}d video · {stats.words} kata naskah
+            {stats.hotspots ? ` · ${stats.hotspots} titik sentuh di ${stats.interactive} halaman` : ""}
             {stats.hidden ? ` · ${stats.hidden} disembunyikan` : ""}
           </p>
         </div>

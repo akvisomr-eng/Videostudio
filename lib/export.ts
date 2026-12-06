@@ -390,9 +390,12 @@ export async function recordPresentation(opts: RecordOptions) {
       : cleanNarrations[slideIdx] || undefined;
 
     // animasi halaman buku ikut terekam, sama seperti pratinjau
-    const drawable = opts.slides[slideIdx].bookMotion
-      ? animatedSlide(opts.slides[slideIdx], opts.slides[slideIdx].bookMotion, p, gt, slideIdx)
-      : opts.slides[slideIdx];
+    const slideNow = opts.slides[slideIdx] as any;
+    const drawable =
+      slideNow.bookMotion || slideNow.hotspots?.length
+        ? // waktu DI DALAM halaman (detik) — dipakai animasi hotspot & kamera
+          animatedSlide(slideNow, slideNow.bookMotion, p, elapsed / 1000, slideIdx)
+        : opts.slides[slideIdx];
 
     renderer.drawSlide(
       ctx,

@@ -63,6 +63,26 @@ export type SlideMotion = {
   reveal?: number;
   /** gaya masuk elemen teks */
   entrance?: "fade" | "rise" | "pop";
+  /**
+   * Titik sentuh yang sedang beranimasi (buku interaktif). Diisi oleh
+   * `composeSlide()` dari `hotspotCues` (video) atau dari klik siswa
+   * (pembaca). Renderer memakai ini untuk menggambar potongan gambar yang
+   * membesar/berputar tanpa mengubah gambar lainnya.
+   */
+  hotspot?: {
+    /** posisi pusat hotspot, persen terhadap panel gambar (0..100) */
+    x: number;
+    y: number;
+    /** diameter area, persen dari lebar panel */
+    size: number;
+    scale: number;
+    rotate: number;
+    dx: number;
+    dy: number;
+    glow: number;
+    /** label untuk cincin sorotan & pembaca layar */
+    label?: string;
+  };
 };
 
 export type SlidePageKind =
@@ -120,6 +140,13 @@ export type Slide = {
    * karena animasi diterapkan saat menggambar — bukan saat menyusun data.
    */
   bookMotion?: "none" | "kenburns" | "pan" | "rise" | "pop";
+  /**
+   * Titik sentuh pada gambar halaman. Dibawa ke slide agar renderer yang sama
+   * menggambar animasinya di pratinjau, PNG, dan rekaman.
+   */
+  hotspots?: import("./book/hotspot").Hotspot[];
+  /** detik (dalam halaman) saat hotspot ke-n beranimasi otomatis di video */
+  hotspotCues?: number[];
 };
 
 export type Project = {

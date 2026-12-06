@@ -22,6 +22,7 @@ const AGENT_INFO: Record<BookAgentId, { label: string; job: string }> = {
   scene: { label: "Scene", job: "memecah halaman padat pada batas poin/soal" },
   "suara-buku": { label: "Suara", job: "menghitung durasi bicara tiap naskah" },
   sinkron: { label: "Sinkron", job: "menyelaraskan durasi halaman + jeda" },
+  interaktif: { label: "Interaktif", job: "menyiapkan titik sentuh & waktu animasinya" },
   "penjaga-buku": { label: "Penjaga", job: "memeriksa teks/suara/video terpotong" },
 };
 

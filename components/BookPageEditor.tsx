@@ -21,6 +21,7 @@ import {
   Image as ImageIcon,
   ImagePlus,
   Link2,
+  MousePointerClick,
   RotateCcw,
   Sparkles,
   Trash2,
@@ -33,6 +34,7 @@ import { composeSlide, loadImage } from "@/lib/book/compose";
 import { isUsableImageUrl } from "@/lib/book/media";
 import { estimateSpeechDuration } from "@/lib/book/timing";
 import { SlideCanvas } from "@/components/SlideCanvas";
+import { HotspotEditor } from "@/components/HotspotEditor";
 import { useToast } from "@/components/ui";
 
 const MOTIONS: BookMotion[] = ["none", "kenburns", "pan", "rise", "pop"];
@@ -57,7 +59,7 @@ export function BookPageEditor({
   onClose: () => void;
 }) {
   const { push } = useToast();
-  const [tab, setTab] = useState<"teks" | "gambar" | "video">("teks");
+  const [tab, setTab] = useState<"teks" | "gambar" | "interaktif" | "video">("teks");
   const [imgUrl, setImgUrl] = useState(page.image?.url || "");
   const [imgState, setImgState] = useState<"kosong" | "memuat" | "siap" | "gagal">(
     page.image?.url ? "memuat" : "kosong"
@@ -173,7 +175,7 @@ export function BookPageEditor({
 
       {/* tab */}
       <div className="flex gap-1 border-b border-white/8 px-2 py-1.5">
-        {(["teks", "gambar", "video"] as const).map((t) => (
+        {(["teks", "gambar", "interaktif", "video"] as const).map((t) => (
           <button
             key={t}
             onClick={() => setTab(t)}
@@ -182,8 +184,16 @@ export function BookPageEditor({
               tab === t ? "bg-brand-500/15 text-brand-200" : "text-slate-400 hover:bg-white/5"
             )}
           >
-            {t === "teks" ? <Type size={11} className="mr-1 inline" /> : t === "gambar" ? <ImageIcon size={11} className="mr-1 inline" /> : <Sparkles size={11} className="mr-1 inline" />}
-            {t}
+            {t === "teks" ? (
+              <Type size={11} className="mr-1 inline" />
+            ) : t === "gambar" ? (
+              <ImageIcon size={11} className="mr-1 inline" />
+            ) : t === "interaktif" ? (
+              <MousePointerClick size={11} className="mr-1 inline" />
+            ) : (
+              <Sparkles size={11} className="mr-1 inline" />
+            )}
+            {t === "interaktif" ? "sentuh" : t}
           </button>
         ))}
       </div>
@@ -383,6 +393,18 @@ export function BookPageEditor({
                 </button>
               )}
             </>
+          )}
+
+          {tab === "interaktif" && (
+            <HotspotEditor
+              imageUrl={page.image?.url}
+              caption={page.image?.caption}
+              hotspots={page.hotspots}
+              cues={page.hotspotCues}
+              durationSec={page.durationSec}
+              accent={book.theme.accent || "#12cf90"}
+              onChange={(patch) => onChange(patch)}
+            />
           )}
 
           {tab === "video" && (

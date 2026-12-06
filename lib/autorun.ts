@@ -344,9 +344,14 @@ export function autoplay(canvas: HTMLCanvasElement, opts: AutoplayOpts, cbs: Aut
     // Animasi halaman buku (zoom/geser/masuk) diterapkan di sini, bukan di
     // renderer, supaya pratinjau, rekaman, dan PNG memakai gerak yang sama.
     // `slide.bookMotion` diisi composeSlide() dari pilihan editor halaman.
-    const drawnSlide = (opts.slides[slideIdx] as any).bookMotion
-      ? animatedSlide(opts.slides[slideIdx], (opts.slides[slideIdx] as any).bookMotion, progress, globalT, slideIdx)
-      : opts.slides[slideIdx];
+    const slideNow = opts.slides[slideIdx] as any;
+    const drawnSlide =
+      slideNow.bookMotion || slideNow.hotspots?.length
+        ? // `elapsedNow` = waktu di dalam halaman ini (detik). Hotspot memakai
+          // waktu ini, bukan waktu global — animasi harus berjalan pada detik
+          // yang ditentukan guru di halaman tersebut.
+          animatedSlide(slideNow, slideNow.bookMotion, progress, elapsedNow / 1000, slideIdx)
+        : opts.slides[slideIdx];
 
     renderer.drawSlide(
       ctx,

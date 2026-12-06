@@ -467,6 +467,11 @@ export function BookReader({
               {BOOK_KIND_LABEL[page.kind]} · durasi video ±{page.durationSec}s ·{" "}
               {book.avatar?.name || "narator"} membacakan naskah halaman ini
             </span>
+            {!!page.hotspots?.length && (
+              <span className="rounded-full bg-brand-500/15 px-2 py-0.5 text-[10px] font-semibold text-brand-200">
+                {page.hotspots.length} bagian bisa disentuh
+              </span>
+            )}
             <span
               className={clsx(
                 "chip !px-2 !py-0.5",

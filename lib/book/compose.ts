@@ -20,9 +20,28 @@ import type { BookPage, BookMotion, Book } from "./types";
 import type { Slide } from "../types";
 import { canvasSafeImageUrl } from "./media";
 import { motionFrame, motionSeed, enterStyle } from "./motion";
+import { cueLive, sanitizeHotspots, type Hotspot } from "./hotspot";
 
 /** Bagian halaman yang dibutuhkan untuk menyusun slide (tanpa `slide` itu sendiri). */
 export type PageContent = Omit<BookPage, "slide">;
+
+/**
+ * Bersihkan titik sentuh halaman supaya data rusak tidak membuat renderer
+ * menggambar di luar batas. Hotspot hanya berarti bila ada gambar.
+ */
+function pageHotspots(page: PageContent): Hotspot[] | undefined {
+  if (!page.image?.url) return undefined;
+  const list = sanitizeHotspots(page.hotspots);
+  return list.length ? list : undefined;
+}
+
+/** Cue animasi otomatis: dibatasi jumlah hotspot & tidak melewati durasi halaman. */
+function pageCues(page: PageContent, count: number): number[] | undefined {
+  const raw = (page.hotspotCues || []).slice(0, count);
+  if (!raw.length) return undefined;
+  const dur = Math.max(1, page.durationSec || 8);
+  return raw.map((t) => (Number.isFinite(t) && t >= 0 ? Math.min(t, Math.max(0, dur - 0.4)) : 0));
+}
 
 /** Versi slide dari sebuah halaman buku. */
 export function composeSlide(page: PageContent, index: number): Slide {
@@ -46,6 +65,10 @@ export function composeSlide(page: PageContent, index: number): Slide {
     image_prompt: page.image?.fallbackText || caption || null,
     pageKind: page.kind,
     bookMotion: page.motion && page.motion !== "none" ? page.motion : undefined,
+    // Titik sentuh ikut ke slide supaya renderer (pratinjau, PNG, rekaman)
+    // menggambar animasinya — bukan hanya pembaca HTML.
+    hotspots: pageHotspots(page),
+    hotspotCues: pageCues(page, sanitizeHotspots(page.hotspots).length),
   };
   switch (page.kind) {
     case "sampul":
@@ -123,6 +146,12 @@ export async function preloadBookImages(book: Book): Promise<void> {
 export function animatedSlide(slide: Slide, motion: BookMotion | undefined, progress: number, seconds: number, index: number): Slide {
   const seed = motionSeed(index, motion);
   const f = motionFrame(motion, progress, seconds, seed);
+  // hotspot otomatis (video): animasi berjalan pada detik yang ditentukan
+  const live = cueLive(
+    (slide as Slide & { hotspots?: any }).hotspots,
+    (slide as Slide & { hotspotCues?: number[] }).hotspotCues,
+    seconds
+  );
   return {
     ...slide,
     motion: {
@@ -132,6 +161,21 @@ export function animatedSlide(slide: Slide, motion: BookMotion | undefined, prog
       rotate: f.rotate,
       reveal: f.reveal,
       entrance: motion === "pop" ? "pop" : motion === "rise" ? "rise" : "fade",
+      ...(live
+        ? {
+            hotspot: {
+              x: live.x,
+              y: live.y,
+              size: live.size,
+              scale: live.frame.scale,
+              rotate: live.frame.rotate,
+              dx: live.frame.dx,
+              dy: live.frame.dy,
+              glow: live.frame.glow,
+              label: live.label,
+            },
+          }
+        : {}),
     },
   };
 }

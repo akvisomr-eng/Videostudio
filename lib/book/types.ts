@@ -17,6 +17,7 @@
 
 import type { AvatarConfig, Slide, Theme } from "../types";
 import type { BookImage } from "./media";
+import type { Hotspot } from "./hotspot";
 
 /**
  * Gerakan yang diberikan ke halaman (dipakai renderer untuk animasi panel
@@ -82,6 +83,17 @@ export type BookPage = {
   image?: BookImage;
   /** gerakan halaman saat video diputar */
   motion?: BookMotion;
+  /**
+   * Titik sentuh pada gambar halaman (buku interaktif). Saat siswa menyentuh
+   * area ini, potongan gambar di sekitarnya beranimasi (lihat lib/book/hotspot.ts).
+   */
+  hotspots?: Hotspot[];
+  /**
+   * Waktu (detik, dihitung dari awal halaman) saat hotspot ke-`n` beranimasi
+   * otomatis di video. Kunci = indeks hotspot. Tanpa ini, animasi hanya jalan
+   * saat disentuh — video tetap sama seperti sebelumnya.
+   */
+  hotspotCues?: number[];
   /** halaman disembunyikan dari pembaca & video (mis. belum siap) */
   hidden?: boolean;
   /** catatan guru/editor — tidak tampil di halaman siswa */

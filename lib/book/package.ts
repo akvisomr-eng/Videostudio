@@ -153,6 +153,17 @@ export function bookMarkdown(book: Book): string {
       lines.push("");
     }
     if (p.image?.caption) lines.push(`> Gambar: ${p.image.caption}`, "");
+    // buku interaktif: guru perlu tahu area mana yang bisa disentuh & kapan
+    if (p.hotspots?.length) {
+      lines.push("**Bagian interaktif:**");
+      p.hotspots.forEach((h, k) => {
+        const at = p.hotspotCues?.[k];
+        lines.push(
+          `- ${h.label} — animasi ${h.effect}${at !== undefined ? `, di video pada detik ${at}` : " (saat disentuh)"}${h.say ? ` · diucapkan: “${h.say}”` : ""}`
+        );
+      });
+      lines.push("");
+    }
     lines.push(`**Narasi:** ${p.narration}`, "");
     if (p.note) lines.push(`> Catatan guru: ${p.note}`, "");
     lines.push("---", "");

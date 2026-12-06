@@ -145,6 +145,34 @@ Tombol **uji dengar** memutar narasi halaman ini saja. Bila server suara tidak
 bisa dihubungi, narasi otomatis dialihkan ke suara peramban — tidak lagi diam
 tanpa penjelasan.
 
+### Buku interaktif (gambar yang bisa disentuh)
+
+Halaman buku bisa dibuat interaktif: siswa menyentuh bagian gambar (misalnya
+apel pada halaman “Huruf A”) dan bagian itu langsung beranimasi.
+
+1. Buka **Studio buku → pilih halaman → tab Gambar**, unggah/tempel gambar.
+2. Pindah ke tab **Sentuh**, lalu klik area gambar yang ingin dijadikan titik
+   sentuh (bisa lebih dari satu per halaman).
+3. Tulis prompt animasi, misalnya *“apel memantul pelan”* — sistem memilih
+   efek dan durasinya. Contoh lain: *“berputar cepat 0,6 detik”*,
+   *“berdenyut tiga kali”*, *“berkilau”*, *“zoom ke gambar”*.
+   Tidak mau menulis? Pilih **template animasi**: membesar, memantul,
+   berdenyut, berputar, bergoyang, mengapung, menggigil, mengecil, berkilau,
+   atau perbesar & tahan.
+4. Opsional: isi **kalimat saat disentuh** (diucapkan saat area disentuh) dan
+   **waktu animasi di video** — atau tekan *atur otomatis* agar animasi
+   tersebar merata tanpa melewati durasi halaman.
+
+Animasi dihitung dari gambar diam (potongan gambar dipotong bulat di area titik
+sentuh, lalu diskalakan/diputar) — **deterministik**: pratinjau di editor,
+pemutar buku, PNG paket ajar, dan rekaman video menampilkan gerak yang sama.
+Tidak ada model AI berbayar dan tidak ada berkas video tambahan, jadi buku tetap
+ringan dan bisa dipakai sekolah dengan koneksi terbatas.
+
+Agen **Interaktif** ikut memeriksa hasilnya: titik sentuh tanpa gambar
+dibersihkan, dan waktu animasi yang kosong atau melewati durasi halaman diisi
+ulang otomatis (bisa juga diterapkan manual dari panel Agen).
+
 ### Agen buku (otomatis, bisa dibatalkan)
 
 Tombol **Agen** di Studio buku menjalankan lima agen yang benar-benar bekerja,
@@ -156,6 +184,7 @@ bukan sekadar label:
 | Scene | memecah halaman padat pada **batas poin atau soal** — kalimat tidak pernah dipotong |
 | Suara | menghitung durasi bicara nyata tiap naskah |
 | Sinkron | menetapkan durasi halaman = bicara + jeda (1,4 detik), tidak pernah lebih pendek |
+| Interaktif | membersihkan titik sentuh yang tidak bernilai & menyiapkan waktu animasinya |
 | Penjaga | memeriksa teks/suara/video terpotong, memberi temuan + tombol perbaikan |
 
 Agen tidak pernah mengubah buku diam-diam: hasilnya tampil sebagai temuan, dan

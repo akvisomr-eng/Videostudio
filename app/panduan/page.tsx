@@ -131,6 +131,10 @@ const FAQ = [
     a: "Ya. Di /buku pilih jenjang TK/PAUD: halaman dibatasi 3 poin dengan narasi ±40 kata, sampul dan penutup bergaya ajakan anak, serta soal latihan yang bisa dijawab dengan menunjuk benda di sekitar — bukan pertanyaan “Apa itu …?”.",
   },
   {
+    q: "Bagaimana cara membuat gambar buku yang beranimasi saat disentuh?",
+    a: "Di Studio buku, pilih halaman → tab Sentuh. Klik area gambar (misalnya apel), lalu tulis prompt seperti “apel memantul pelan” atau pilih template animasi. Animasi dihitung dari gambar diam sehingga ringan, deterministik, dan ikut terekam di video. Isi “kalimat saat disentuh” bila ingin suara ikut berbunyi.",
+  },
+  {
     q: "Kenapa durasi slide tidak bisa saya pendekkan sesuka hati?",
     a: "Setiap slide punya durasi minimum agar narasinya selesai sebelum slide berganti: panjang bicara + jeda antar kalimat + 1,4 detik. Angka ini dipakai sama oleh pratinjau, agen Tata Letak, dan rekaman, jadi video tidak pernah terpotong. Untuk mempersingkat, ringkas dulu narasinya.",
   },
