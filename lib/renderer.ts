@@ -324,6 +324,8 @@ export class SlideRenderer {
 
     // bullet cards
     const items = (s.bullets || []).slice(0, 5);
+    const entrance = s.motion?.entrance || "fade";
+    const reveal = s.motion?.reveal ?? 1;
     const startY = Math.min(y + 44, 520);
     const gap = 14;
     // caption narasi digambar di bawah (tinggi ~2 baris + padding); tanpa
@@ -334,11 +336,24 @@ export class SlideRenderer {
     const cardH = Math.min(104, Math.max(64, (avail - gap * (items.length - 1)) / Math.max(1, items.length)));
 
     items.forEach((b, i) => {
-      const t = Math.min(1, Math.max(0, a * 1.25 - i * 0.14));
+      // `reveal` (dari animasi halaman) menentukan seberapa berurutan kartu
+      // muncul; tanpa animasi tetap pakai stagger bawaan agar tidak kaku.
+      const stagger = entrance === "rise" ? 0.16 : entrance === "pop" ? 0.14 : 0.14;
+      const t = Math.min(1, Math.max(0, a * 1.25 * Math.max(0.15, reveal) - i * stagger));
       const e = easeOut(t);
       if (e <= 0.01) return;
-      const cy = startY + i * (cardH + gap) + (1 - e) * 22;
+      const drop = entrance === "rise" ? 34 : 22;
+      const cy = startY + i * (cardH + gap) + (1 - e) * drop;
+      ctx.save();
       ctx.globalAlpha = e;
+      if (entrance === "pop") {
+        // skala kartu dari 96% → 100% dengan pivot tengah kartu
+        const cx = left + (maxW + 40) / 2;
+        const cyMid = cy + cardH / 2;
+        ctx.translate(cx, cyMid);
+        ctx.scale(0.96 + 0.04 * e, 0.96 + 0.04 * e);
+        ctx.translate(-cx, -cyMid);
+      }
 
       // kartu
       ctx.fillStyle = "rgba(255,255,255,0.045)";
@@ -374,6 +389,8 @@ export class SlideRenderer {
         ctx.fillText(line, left + 74, ly);
         ly += lineH;
       }
+      // batalkan skala lokal kartu sebelum kartu berikutnya
+      if (entrance === "pop") ctx.restore();
     });
     ctx.restore();
   }
@@ -775,10 +792,70 @@ export class SlideRenderer {
     ctx.restore();
   }
 
-  private drawImageSlide(ctx: CanvasRenderingContext2D, s: Slide, o: RenderOptions, a: number) {
+  /**
+   * Halaman bergambar penuh (sampul/penutup buku): gambar mengisi kanvas dengan
+   * lapisan gelap agar judul tetap terbaca, plus tanda tangan instansi.
+   */
+  private drawFullImagePage(ctx: CanvasRenderingContext2D, s: Slide, o: RenderOptions, a: number) {
     const accent = o.theme.accent;
+    const m = s.motion || {};
+    const zoom = m.scale ?? 1;
     ctx.save();
     ctx.globalAlpha = a;
+    const img = s.image_url ? this.getImage(s.image_url) : null;
+    if (img && img.complete && img.naturalWidth) {
+      const w = VW * zoom;
+      const h = VH * zoom;
+      const dx = (VW - w) / 2 + (m.dx || 0);
+      const dy = (VH - h) / 2 + (m.dy || 0);
+      ctx.imageSmoothingQuality = "high";
+      ctx.drawImage(img, dx, dy, w, h);
+      // lapisan gelap bertingkat supaya teks selalu kontras (juga untuk foto terang)
+      const g = ctx.createLinearGradient(0, 0, VW * 0.85, 0);
+      g.addColorStop(0, "rgba(4,10,18,0.92)");
+      g.addColorStop(0.55, "rgba(4,10,18,0.62)");
+      g.addColorStop(1, "rgba(4,10,18,0.12)");
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, VW, VH);
+    } else {
+      ctx.fillStyle = o.theme.background || "#0b1220";
+      ctx.fillRect(0, 0, VW, VH);
+    }
+
+    const left = 120;
+    const maxW = 880;
+    ctx.font = `800 84px ${FONT_STACK}`;
+    ctx.fillStyle = "#ffffff";
+    const lines = wrap(ctx, s.title, maxW, 3);
+    let y = VH / 2 - ((lines.length - 1) * 46) / 2;
+    lines.forEach((l) => {
+      ctx.fillText(l, left, y);
+      y += 96;
+    });
+    ctx.fillStyle = accent;
+    ctx.fillRect(left, y - 62, 160, 4);
+    if (s.subtitle) {
+      ctx.font = `400 30px ${FONT_STACK}`;
+      ctx.fillStyle = "rgba(226,240,255,0.86)";
+      wrap(ctx, s.subtitle, maxW, 2).forEach((l, i) => ctx.fillText(l, left, y - 10 + i * 40));
+    }
+    // Catatan: tidak mencetak judul proyek di sini — drawChrome() sudah
+    // menampilkannya di kaki slide, dulu judulnya tercetak dua kali.
+    ctx.restore();
+  }
+
+  private drawImageSlide(ctx: CanvasRenderingContext2D, s: Slide, o: RenderOptions, a: number) {
+    const accent = o.theme.accent;
+    // sampul/penutup bergambar memakai komposisi penuh, bukan panel di kiri
+    if (s.pageKind === "sampul" || s.pageKind === "penutup") {
+      this.drawFullImagePage(ctx, s, o, a);
+      return;
+    }
+    const m = s.motion || {};
+    const reveal = m.reveal ?? 1;
+    let loaded = false;
+    ctx.save();
+    ctx.globalAlpha = a * (0.35 + 0.65 * reveal);
     // panel gambar
     const boxX = 120;
     const boxY = 180;
@@ -794,22 +871,50 @@ export class SlideRenderer {
     if (s.image_url) {
       const img = this.getImage(s.image_url);
       if (img && img.complete && img.naturalWidth) {
-        const scale = Math.min(boxW / img.naturalWidth, boxH / img.naturalHeight);
-        const dw = img.naturalWidth * scale;
-        const dh = img.naturalHeight * scale;
+        // `cover` + zoom/geser: animasi kamera tidak boleh menyisakan tepi kosong
+        const zoom = m.scale ?? 1;
+        const dw = boxW * zoom;
+        const dh = boxH * zoom;
+        const dx = boxX + (boxW - dw) / 2 + (m.dx || 0);
+        const dy = boxY + (boxH - dh) / 2 + (m.dy || 0);
         ctx.save();
         ctx.beginPath();
         roundRect(ctx, boxX, boxY, boxW, boxH, 24);
         ctx.clip();
-        ctx.drawImage(img, boxX + (boxW - dw) / 2, boxY + (boxH - dh) / 2, dw, dh);
+        ctx.imageSmoothingQuality = "high";
+        ctx.drawImage(img, dx, dy, dw, dh);
+        // tepi lembut saat halaman baru dibuka
+        if (reveal < 1) {
+          const g = ctx.createLinearGradient(boxX, boxY, boxX + boxW, boxY);
+          g.addColorStop(0, rgba(o.theme.background || "#0b1220", 1 - reveal));
+          g.addColorStop(1, rgba(o.theme.background || "#0b1220", 0));
+          ctx.fillStyle = g;
+          ctx.fillRect(boxX, boxY, boxW, boxH);
+        }
         ctx.restore();
+        loaded = true;
       }
-    } else {
-      ctx.font = `600 22px ${FONT_STACK}`;
-      ctx.fillStyle = "rgba(220,236,252,0.35)";
+    }
+    if (!loaded) {
+      // Gambar gagal dimuat (tautan mati / belum diunggah). Jangan biarkan
+      // kotak kosong tanpa penjelasan — tampilkan keterangan yang bisa dibaca,
+      // plus ikon bingkai agar tetap terlihat disengaja.
+      ctx.save();
+      ctx.strokeStyle = rgba(o.theme.accent, 0.25);
+      ctx.setLineDash([10, 10]);
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      roundRect(ctx, boxX + 30, boxY + 30, boxW - 60, boxH - 60, 18);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.font = `600 24px ${FONT_STACK}`;
+      ctx.fillStyle = "rgba(220,236,252,0.45)";
       ctx.textAlign = "center";
-      ctx.fillText(s.image_prompt || "Visual pendukung", boxX + boxW / 2, boxY + boxH / 2);
+      wrap(ctx, s.image_prompt || "Gambar belum tersedia", boxW - 120, 3).forEach((line, i, arr) =>
+        ctx.fillText(line, boxX + boxW / 2, boxY + boxH / 2 + (i - (arr.length - 1) / 2) * 34)
+      );
       ctx.textAlign = "left";
+      ctx.restore();
     }
 
     // teks kanan
@@ -829,8 +934,18 @@ export class SlideRenderer {
     ctx.fillStyle = "rgba(220,236,252,0.72)";
     (s.bullets || []).slice(0, 3).forEach((b) => {
       const lines = wrap(ctx, b.text, tw, 3);
-      lines.forEach((l) => {
-        ctx.fillText("— " + l, tx, y);
+      lines.forEach((l, li) => {
+        if (li === 0) {
+          // penanda poin digambar sendiri supaya baris kedua tidak ikut bertanda
+          ctx.fillStyle = accent;
+          ctx.beginPath();
+          ctx.arc(tx + 6, y - 8, 4, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = "rgba(220,236,252,0.72)";
+          ctx.fillText(l, tx + 24, y);
+        } else {
+          ctx.fillText(l, tx + 24, y);
+        }
         y += 34;
       });
       y += 14;
@@ -842,7 +957,14 @@ export class SlideRenderer {
 
   private drawChrome(ctx: CanvasRenderingContext2D, s: Slide, o: RenderOptions) {
     const accent = o.theme.accent;
-    if (o.slideTotal && o.slideIndex !== undefined && s.layout !== "cover" && s.layout !== "closing") {
+    // Halaman buku bergambar (layout image + pageKind sampul/penutup) memakai
+    // footer nomor halaman, tapi tanpa judul — judulnya sudah besar di panel.
+    const imagePage = s.layout === "image" && (s.pageKind === "sampul" || s.pageKind === "penutup");
+    if (
+      o.slideTotal &&
+      o.slideIndex !== undefined &&
+      (imagePage || (s.layout !== "cover" && s.layout !== "closing"))
+    ) {
       ctx.save();
       // progress bar atas
       const pct = (o.slideIndex + 1) / o.slideTotal;
@@ -857,7 +979,7 @@ export class SlideRenderer {
       // footer
       ctx.font = `600 17px ${FONT_STACK}`;
       ctx.fillStyle = "rgba(200,220,240,0.4)";
-      ctx.fillText(o.projectTitle || "Videostudio", 120, VH - 44);
+      if (!imagePage) ctx.fillText(o.projectTitle || "Videostudio", 120, VH - 44);
 
       ctx.textAlign = "right";
       ctx.fillStyle = "rgba(200,220,240,0.55)";

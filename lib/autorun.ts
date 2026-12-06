@@ -7,6 +7,7 @@ import { Narrator, genderFromPreset, guessVoiceGender, loadVoices, normalizeForS
 import { NeuralNarrator, neuralStatus, pickNeuralVoice } from "./ttsNeural";
 import { calibrateRate } from "./viseme";
 import { aspectSize, type AvatarConfig, type DeckSettings, type Slide, type Theme } from "./types";
+import { animatedSlide } from "./book/compose";
 
 export type AutoplayCallbacks = {
   onSlide?: (index: number) => void;
@@ -64,6 +65,32 @@ export function autoplay(canvas: HTMLCanvasElement, opts: AutoplayOpts, cbs: Aut
   let engine: "neural" | "device" = "device";
   if (enginePref === "neural" && wantVoice) {
     engine = "neural";
+    // Periksa sekali apakah layanan suara server hidup. Dulu tidak dicek, jadi
+    // bila edge function mati/tidak terjangkau pemutaran hanya "diam" sampai
+    // tiap frasa gagal satu per satu — terasa seperti tidak ada suara sama sekali.
+    neuralStatus()
+      .then((ok) => {
+        if (ok || engine !== "neural") return;
+        if (!Narrator.isSupported()) {
+          cbs.onVoice?.({
+            name: "suara tidak tersedia",
+            lang,
+            gender,
+            matchesGender: false,
+            matchesLang: false,
+          });
+          return;
+        }
+        engine = "device";
+        cbs.onVoice?.({
+          name: "suara perangkat (server suara tidak dapat dihubungi)",
+          lang,
+          gender,
+          matchesGender: true,
+          matchesLang: true,
+        });
+      })
+      .catch(() => {});
   } else if (enginePref === "device") {
     engine = "device";
   }
@@ -74,7 +101,13 @@ export function autoplay(canvas: HTMLCanvasElement, opts: AutoplayOpts, cbs: Aut
     pickNeuralVoice(lang === "en" ? "en" : "id", gender === "auto" ? "auto" : gender).id;
 
   const neural = new NeuralNarrator({ voice: neuralVoice, lang: lang === "en" ? "en" : "id", gender, rate });
-  const useVoice = wantVoice && (engine === "neural" || Narrator.isSupported());
+  /**
+   * Apakah ada suara sama sekali. `engine` bisa berubah dari "neural" ke
+   * "device" setelah status server diketahui, jadi ini harus berupa fungsi —
+   * bukan konstanta yang dihitung sekali di awal (dulu nilai lamanya
+   * tertinggal, sehingga pembaca buku bisa bisu total).
+   */
+  const canVoice = () => wantVoice && (engine === "neural" || Narrator.isSupported());
   const voiceLabel = engine === "neural" ? "neural" : "perangkat";
 
   const narrator = new Narrator({
@@ -144,7 +177,7 @@ export function autoplay(canvas: HTMLCanvasElement, opts: AutoplayOpts, cbs: Aut
 
   /** Ucapkan satu naskah dengan mesin yang sedang aktif. */
   function speakText(text: string) {
-    if (!useVoice || !text) return;
+    if (!canVoice() || !text) return;
     const cbsSpeech: any = {
       onStart: () => cbs.onTalking?.(true),
       onChunk: (chunk: string) => {
@@ -183,6 +216,13 @@ export function autoplay(canvas: HTMLCanvasElement, opts: AutoplayOpts, cbs: Aut
         }
         speechDone = true;
         cbs.onTalking?.(false);
+        cbs.onVoice?.({
+          name: "suara gagal diputar",
+          lang,
+          gender,
+          matchesGender: false,
+          matchesLang: false,
+        });
       },
     };
     if (engine === "neural") {
@@ -209,7 +249,7 @@ export function autoplay(canvas: HTMLCanvasElement, opts: AutoplayOpts, cbs: Aut
     const minDur = Number(opts.slides[i].duration_sec || 12);
     slideDuration = Math.max(minDur, speechSec + 1.2) * 1000;
 
-    if (useVoice && currentNarration) {
+    if (canVoice() && currentNarration) {
       speakText(currentNarration);
     } else {
       cbs.onTalking?.(true);
@@ -253,7 +293,7 @@ export function autoplay(canvas: HTMLCanvasElement, opts: AutoplayOpts, cbs: Aut
 
     const talking = !speechDone || paused;
     // tanpa suara (mode bisu), timer tetap perlu menggerakkan mulut
-    if (!useVoice && currentNarration && !spokenText) {
+    if (!canVoice() && currentNarration && !spokenText) {
       spokenText = currentNarration;
       spokenStart = slideStart / 1000;
     }
@@ -270,9 +310,16 @@ export function autoplay(canvas: HTMLCanvasElement, opts: AutoplayOpts, cbs: Aut
       rate: (opts.settings as any)?.voiceRate ?? 1,
     };
 
+    // Animasi halaman buku (zoom/geser/masuk) diterapkan di sini, bukan di
+    // renderer, supaya pratinjau, rekaman, dan PNG memakai gerak yang sama.
+    // `slide.bookMotion` diisi composeSlide() dari pilihan editor halaman.
+    const drawnSlide = (opts.slides[slideIdx] as any).bookMotion
+      ? animatedSlide(opts.slides[slideIdx], (opts.slides[slideIdx] as any).bookMotion, progress, globalT, slideIdx)
+      : opts.slides[slideIdx];
+
     renderer.drawSlide(
       ctx,
-      opts.slides[slideIdx],
+      drawnSlide,
       {
         theme: opts.theme,
         avatar: opts.avatar,

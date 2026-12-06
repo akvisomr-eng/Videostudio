@@ -16,6 +16,28 @@
  */
 
 import type { AvatarConfig, Slide, Theme } from "../types";
+import type { BookImage } from "./media";
+
+/**
+ * Gerakan yang diberikan ke halaman (dipakai renderer untuk animasi panel
+ * gambar/potongan teks). Semua opsi punya efek nyata di canvas — tidak ada
+ * tombol yang tidak melakukan apa-apa.
+ *
+ *  none      halaman tenang, cocok untuk teks padat
+ *  kenburns  gambar diperbesar perlahan (zoom-in sinematik)
+ *  pan       gambar bergeser mendatar
+ *  rise      potongan teks/kartu masuk satu per satu
+ *  pop       kartu poin muncul membesar
+ */
+export type BookMotion = "none" | "kenburns" | "pan" | "rise" | "pop";
+
+export const BOOK_MOTION_LABEL: Record<BookMotion, string> = {
+  none: "Tenang",
+  kenburns: "Zoom halus (Ken Burns)",
+  pan: "Geser mendatar",
+  rise: "Teks masuk berurutan",
+  pop: "Kartu muncul membesar",
+};
 
 export type BookPageKind =
   | "sampul"
@@ -56,6 +78,14 @@ export type BookPage = {
   questions?: BookQuestion[];
   /** rujukan ke bagian dokumen sumber */
   source?: string;
+  /** gambar halaman (editorial) */
+  image?: BookImage;
+  /** gerakan halaman saat video diputar */
+  motion?: BookMotion;
+  /** halaman disembunyikan dari pembaca & video (mis. belum siap) */
+  hidden?: boolean;
+  /** catatan guru/editor — tidak tampil di halaman siswa */
+  note?: string;
 };
 
 export type Book = {
@@ -70,9 +100,35 @@ export type Book = {
   avatar: AvatarConfig;
   pages: BookPage[];
   createdAt: string;
-  version: 1;
+  /** versi skema; dinaikkan bila bentuk data berubah tak kompatibel */
+  version: 1 | 2;
   /** nama dokumen sumber (untuk jejak) */
   sourceName?: string;
+  /** pengaturan editorial tingkat buku */
+  settings?: BookSettings;
+  /** riwayat perubahan ringkas (untuk jejak audit sederhana) */
+  revisions?: BookRevision[];
+};
+
+export type BookSettings = {
+  /** brand/instansi di footer halaman & sampul */
+  organization?: string;
+  /** kode mata pelajaran / kode buku, mis. "BIO-11-A" */
+  code?: string;
+  /** penulis/penyusun yang tampil di sampul */
+  author?: string;
+  /** tahun ajaran / edisi */
+  edition?: string;
+  /** tujuan pembelajaran (ditampilkan di ringkasan guru) */
+  outcomes?: string[];
+  /** catatan kaki yang dicetak di tiap halaman */
+  footerNote?: string;
+};
+
+export type BookRevision = {
+  at: string;
+  /** apa yang berubah, dalam bahasa manusia */
+  what: string;
 };
 
 export const BOOK_KIND_LABEL: Record<BookPageKind, string> = {
@@ -100,6 +156,16 @@ export function bookToDeck(book: Book): Slide[] {
 /** Naskah narasi seluruh buku, sejajar dengan urutan halaman. */
 export function bookNarration(book: Book): string[] {
   return book.pages.map((p) => p.narration);
+}
+
+/** Halaman yang benar-benar tampil (menghormati `hidden`). */
+export function visiblePages(book: Book): BookPage[] {
+  return book.pages.filter((p) => !p.hidden);
+}
+
+/** Durasi video hanya untuk halaman yang tampil. */
+export function visibleDuration(book: Book): number {
+  return visiblePages(book).reduce((sum, p) => sum + (p.durationSec || 0), 0);
 }
 
 /** Daftar bab unik (untuk daftar isi & navigasi). */

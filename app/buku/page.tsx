@@ -14,9 +14,11 @@ import {
   UploadCloud,
 } from "lucide-react";
 import { BookReader } from "@/components/BookReader";
+import { BookStudio } from "@/components/BookStudio";
 import { Progress, Spinner, useToast } from "@/components/ui";
 import { generateBook, isEarlyLevel } from "@/lib/book/generate";
 import { bookDuration, bookChapters, type Book } from "@/lib/book/types";
+import { listShelf, loadBookById, readActiveBook, saveActiveBook, type ShelfEntry } from "@/lib/book/store";
 import { extractFromFile, guessKind } from "@/lib/ingest";
 import { AVATAR_PRESETS } from "@/lib/avatar";
 import { PIXAR_AVATARS } from "@/lib/pixar";
@@ -54,19 +56,19 @@ function BukuInner() {
   const [avatarId, setAvatarId] = useState("dosen");
   const [sourceName, setSourceName] = useState("");
   const isEarly = isEarlyLevel(level);
+  const [mode, setMode] = useState<"baca" | "studio">("baca");
+  const [shelf, setShelf] = useState<ShelfEntry[]>([]);
+  const [org, setOrg] = useState("");
+  const [author, setAuthor] = useState("");
+  const [code, setCode] = useState("");
+  const [outcomes, setOutcomes] = useState("");
   const fileRef = useRef<HTMLInputElement | null>(null);
 
   // muat buku terakhir / kerangka dari Studio
   useEffect(() => {
-    try {
-      const raw = localStorage.getItem(KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw) as Book;
-        if (parsed?.pages?.length) setBook(parsed);
-      }
-    } catch {
-      /* rusak — abaikan */
-    }
+    const stored = readActiveBook();
+    if (stored) setBook(stored);
+    setShelf(listShelf());
     const t = params.get("title");
     const fromStudio = params.get("from") === "studio";
     if (fromStudio) {
@@ -131,15 +133,34 @@ function BukuInner() {
         theme: THEME,
         avatar,
         sourceName: sourceName || undefined,
+        settings:
+          org || author || code || outcomes
+            ? {
+                organization: org || undefined,
+                author: author || undefined,
+                code: code || undefined,
+                outcomes: outcomes.split(/\n+/).map((t) => t.trim()).filter(Boolean),
+              }
+            : undefined,
       });
       // satu tick supaya indikator sempat tampil
+      const withSettings: Book = {
+        ...b,
+        settings: {
+          organization: org || undefined,
+          author: author || undefined,
+          code: code || undefined,
+          outcomes: outcomes
+            .split(/\n+/)
+            .map((s) => s.trim())
+            .filter(Boolean),
+        },
+      };
       setTimeout(() => {
-        setBook(b);
-        try {
-          localStorage.setItem(KEY, JSON.stringify(b));
-        } catch {
-          /* kuota */
-        }
+        setBook(withSettings);
+        const saved = saveActiveBook(withSettings);
+        if (!saved.ok) push(saved.error || "Buku tidak tersimpan di perangkat.", "err");
+        setShelf(listShelf());
         setBusy(null);
         setProgress(0);
         push(`Buku dibuat: ${b.pages.length} halaman, ${Math.round(bookDuration(b) / 60)} menit video.`, "ok");
@@ -153,28 +174,56 @@ function BukuInner() {
 
   if (book) {
     return (
-      <main className="mx-auto max-w-6xl px-4 py-5">
-        <div className="mb-3 flex flex-wrap items-center gap-3">
+      <main className="mx-auto max-w-7xl px-4 py-5">
+        <div className="mb-3 flex flex-wrap items-center gap-2">
           <Link href="/studio" className="btn-ghost !px-2.5 !py-1.5 text-xs">
             <ArrowLeft size={14} /> Studio
           </Link>
           <div className="min-w-0">
             <h1 className="truncate text-sm font-semibold text-white">{book.title}</h1>
             <p className="text-[11px] text-slate-500">
-              {book.pages.length} halaman · {Math.floor(bookDuration(book) / 60)}m{" "}
+              {book.pages.filter((p) => !p.hidden).length} halaman · {Math.floor(bookDuration(book) / 60)}m{" "}
               {Math.round(bookDuration(book) % 60)}d video · {book.avatar?.name}
+              {book.settings?.organization ? ` · ${book.settings.organization}` : ""}
             </p>
+          </div>
+
+          <div className="ml-auto flex items-center gap-1 rounded-xl border border-white/10 bg-ink-900/70 p-0.5">
+            {(["baca", "studio"] as const).map((m) => (
+              <button
+                key={m}
+                onClick={() => setMode(m)}
+                className={
+                  mode === m
+                    ? "rounded-lg bg-brand-500 px-2.5 py-1.5 text-[11px] font-semibold text-ink-950"
+                    : "rounded-lg px-2.5 py-1.5 text-[11px] text-slate-300 hover:bg-white/5"
+                }
+              >
+                {m === "baca" ? "Pembaca" : "Studio buku"}
+              </button>
+            ))}
           </div>
           <button
             onClick={() => {
               setBook(null);
+              setMode("baca");
             }}
-            className="btn-ghost ml-auto !px-2.5 !py-1.5 text-xs"
+            className="btn-ghost !px-2.5 !py-1.5 text-xs"
           >
-            Buat buku baru
+            Buku baru
           </button>
         </div>
-        <BookReader book={book} />
+        {mode === "studio" ? (
+          <BookStudio
+            initial={book}
+            onExit={() => {
+              setBook(readActiveBook() || book);
+              setMode("baca");
+            }}
+          />
+        ) : (
+          <BookReader book={book} canEdit onEdit={() => setMode("studio")} />
+        )}
       </main>
     );
   }
@@ -194,6 +243,36 @@ function BukuInner() {
         menulis naskah video untuk tiap halaman, lalu menyajikannya sebagai buku yang bisa dibalik —
         dengan video pembelajaran di setiap halaman.
       </p>
+
+      {shelf.length > 1 && (
+        <section className="mt-4 rounded-2xl border border-white/10 bg-ink-900/50 p-3">
+          <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Rak buku ({shelf.length})</p>
+          <div className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            {shelf.slice(0, 6).map((b) => (
+              <button
+                key={b.id}
+                onClick={() => {
+                  const loaded = loadBookById(b.id);
+                  if (!loaded) {
+                    push("Buku itu tidak ditemukan di perangkat ini.", "err");
+                    return;
+                  }
+                  setBook(loaded);
+                  setMode("baca");
+                }}
+                className="rounded-xl border border-white/10 bg-white/[0.02] px-3 py-2 text-left transition hover:border-brand-500/40 hover:bg-brand-500/5"
+              >
+                <p className="truncate text-[11px] font-semibold text-slate-200">{b.title}</p>
+                <p className="text-[10px] text-slate-500">
+                  {b.pages} halaman{b.level ? ` · ${b.level}` : ""}
+                  {b.subject ? ` · ${b.subject}` : ""}
+                </p>
+                <p className="text-[10px] text-slate-600">{new Date(b.updatedAt).toLocaleDateString("id-ID")}</p>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
 
       <div className="mt-5 grid gap-4 lg:grid-cols-[1fr_300px]">
         {/* kiri: materi */}
@@ -283,6 +362,25 @@ function BukuInner() {
                 dan soal yang bisa dijawab dengan menunjuk benda di sekitar anak.
               </p>
             )}
+
+            <details className="mt-3 rounded-lg border border-white/10 bg-white/[0.02] px-2.5 py-2">
+              <summary className="cursor-pointer text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+                Identitas &amp; kurikulum (opsional)
+              </summary>
+              <div className="mt-2 space-y-2">
+                <input value={org} onChange={(e) => setOrg(e.target.value)} placeholder="Instansi / sekolah" className="w-full rounded-lg border border-white/10 bg-ink-950 px-2.5 py-1.5 text-xs text-slate-200" />
+                <input value={author} onChange={(e) => setAuthor(e.target.value)} placeholder="Penyusun" className="w-full rounded-lg border border-white/10 bg-ink-950 px-2.5 py-1.5 text-xs text-slate-200" />
+                <input value={code} onChange={(e) => setCode(e.target.value)} placeholder="Kode buku, mis. BIO-11-A" className="w-full rounded-lg border border-white/10 bg-ink-950 px-2.5 py-1.5 text-xs text-slate-200" />
+                <textarea
+                  value={outcomes}
+                  onChange={(e) => setOutcomes(e.target.value)}
+                  rows={3}
+                  placeholder={"Tujuan pembelajaran, satu per baris"}
+                  className="w-full rounded-lg border border-white/10 bg-ink-950 px-2.5 py-1.5 text-xs leading-relaxed text-slate-200"
+                />
+                <p className="text-[10px] text-slate-500">Dipakai di sampul, rencana ajar, dan paket ekspor.</p>
+              </div>
+            </details>
 
             <label className="mt-3 block text-[11px] font-semibold uppercase tracking-wide text-slate-400">
               Narator (video)

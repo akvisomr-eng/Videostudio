@@ -29,6 +29,7 @@ import {
   Presentation,
   RefreshCw,
   Save,
+  ShieldCheck,
   Sparkles,
   Square,
   Copy,
@@ -48,6 +49,7 @@ import { AvatarAny, AvatarStage, PixarBadge } from "@/components/AvatarStage";
 import { SlideCanvas } from "@/components/SlideCanvas";
 import { Modal, Progress, Spinner, Tabs, useToast } from "@/components/ui";
 import { AgentPanel } from "@/components/AgentPanel";
+import { ReviewPanel } from "@/components/ReviewPanel";
 import { Brain, } from "lucide-react";
 import { AVATAR_EXPRESSIONS, AVATAR_PRESETS, animateState, type ExpressionKey } from "@/lib/avatar";
 import {
@@ -186,6 +188,7 @@ function StudioInner() {
   const [saving, setSaving] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [agentsOpen, setAgentsOpen] = useState(false);
+  const [reviewOpen, setReviewOpen] = useState(false);
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
   const [testingVoice, setTestingVoice] = useState(false);
   const [neuralReady, setNeuralReady] = useState<boolean | null>(null);
@@ -2060,6 +2063,13 @@ function StudioInner() {
                         <Square size={13} /> Berhenti
                       </button>
                     )}
+                    <button
+                      onClick={() => setReviewOpen(true)}
+                      className="btn-ghost !py-1.5 text-xs"
+                      title="Periksa kualitas slide sebelum merekam"
+                    >
+                      <ShieldCheck size={14} /> Tinjau
+                    </button>
                     <button onClick={() => doExport("video")} className="btn-ghost !py-1.5 text-xs">
                       <Film size={14} /> Rekam video
                     </button>
@@ -2234,6 +2244,18 @@ function StudioInner() {
       </Modal>
 
       {/* MODAL: ekspor */}
+      {reviewOpen && (
+      <ReviewPanel
+        slides={slides}
+        narrations={slides.map((sl, i) => slideNarration(sl, i, slides.length, settings.language))}
+        onJump={(i) => {
+          setActive(i);
+          setReviewOpen(false);
+        }}
+        onClose={() => setReviewOpen(false)}
+      />
+      )}
+
       <AgentPanel
         open={agentsOpen}
         onClose={() => setAgentsOpen(false)}

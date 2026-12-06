@@ -4,6 +4,7 @@ import { useEffect, useRef } from "react";
 import { SlideRenderer, VH, VW } from "@/lib/renderer";
 import { animateState } from "@/lib/avatar";
 import type { AvatarConfig, Slide, Theme } from "@/lib/types";
+import { animatedSlide } from "@/lib/book/compose";
 
 const renderer = typeof window !== "undefined" ? new SlideRenderer() : (null as any);
 
@@ -85,9 +86,11 @@ export function SlideCanvas({
         talking,
         energy: 0.6,
       };
+      // halaman buku: gambar bergerak sendiri di kartu pratinjau
+      const drawn = slide.bookMotion ? animatedSlide(slide, slide.bookMotion, progress, t, index ?? 0) : slide;
       r.drawSlide(
         ctx,
-        slide,
+        drawn,
         {
           theme,
           avatar,

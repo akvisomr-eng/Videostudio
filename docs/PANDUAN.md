@@ -94,6 +94,64 @@ memutar/menjeda video halaman, **lanjut otomatis** membalik halaman begitu video
 selesai, dan **Rekam buku** merekam semua halaman menjadi satu video memakai mesin
 ekspor yang sama dengan Studio.
 
+## 7. Studio buku (editorial)
+
+Tombol **Studio buku** di `/buku` membuka ruang kerja tiga kolom: struktur bab di
+kiri, pratinjau buku di tengah, editor halaman di kanan.
+
+| Tab editor | Yang bisa diubah |
+| --- | --- |
+| Teks | judul, subjudul, paragraf, poin (maks 4), soal latihan + petunjuk |
+| Gambar | unggah (maks 6 MB), tempel tautan, keterangan gambar, kartu teks pengganti |
+| Video | animasi halaman, naskah narasi, durasi, catatan guru |
+
+Aturan penting: editor mengubah **isi halaman**, lalu `composeSlide()` membangun
+ulang slide 16:9. Jadi teks yang dibaca siswa, narasi, caption, dan PDF tidak
+mungkin berbeda. Perubahan ditahan sampai **Simpan** ditekan.
+
+### Animasi dari gambar (tanpa AI berbayar)
+
+Pilihan gerakan di tab Video — semuanya deterministik, jadi pratinjau = rekaman:
+
+| Gerakan | Efek |
+| --- | --- |
+| Zoom halus (Ken Burns) | gambar diperbesar & menyusur perlahan |
+| Geser mendatar | pan sinematik tanpa zoom |
+| Teks masuk berurutan | kartu poin masuk satu per satu |
+| Kartu muncul membesar | kartu poin skala 96% → 100% |
+| Tenang | tanpa gerak, untuk halaman padat teks |
+
+### Paket ajar (enterprise)
+
+Tombol **Paket ajar** / **Paket + PNG** menghasilkan satu ZIP:
+
+```
+buku.json          data lengkap (bisa diimpor kembali lewat tombol Impor)
+naskah.md          naskah semua halaman untuk guru
+rencana-ajar.md    tujuan pembelajaran + tabel alur pertemuan
+soal-latihan.csv   bank soal (siap Google Forms/Quizizz)
+subtitle.srt/.vtt  subtitle bertimestamp
+halaman-XX.png     (opsional) gambar tiap halaman 1600×900
+```
+
+Tersedia juga ekspor **JSON** (data buku), **SRT** (subtitle), dan rak buku di
+`/buku` untuk membuka kembali buku yang tersimpan di perangkat.
+
+### Suara
+
+Pembaca menampilkan status suara: **suara neural** (server), **suara perangkat**
+(cadangan bila server tidak terjangkau), atau **suara mati** (dengan peringatan).
+Tombol **uji dengar** memutar narasi halaman ini saja. Bila server suara tidak
+bisa dihubungi, narasi otomatis dialihkan ke suara peramban — tidak lagi diam
+tanpa penjelasan.
+
+## 8. Tinjauan kualitas (Studio)
+
+Tombol **Tinjau** di Studio memeriksa slide sebelum direkam: judul kosong,
+narasi kosong/terlalu panjang, poin berisiko terpotong, durasi terlalu pendek,
+dan slide yang belum punya gambar. Setiap temuan hanya menunjuk slide — tidak
+ada yang diubah otomatis. Skor 0–100: error −20, saran −6, info −2.
+
 ## Pintasan
 | Tombol | Fungsi |
 | --- | --- |

@@ -8,6 +8,7 @@ import { calibrateRate } from "./viseme";
 import { animateState } from "./avatar";
 import { aspectSize, type AvatarConfig, type DeckSettings, type Slide, type Theme } from "./types";
 import { pickNeuralVoice, synthesizeSpeech } from "./ttsNeural";
+import { animatedSlide } from "./book/compose";
 
 /** Render semua slide menjadi array canvas resolusi tinggi. */
 export async function renderSlideCanvases(
@@ -388,9 +389,14 @@ export async function recordPresentation(opts: RecordOptions) {
       ? sentenceAt(au.buf.duration, elapsed / 1000, au.text)
       : cleanNarrations[slideIdx] || undefined;
 
+    // animasi halaman buku ikut terekam, sama seperti pratinjau
+    const drawable = opts.slides[slideIdx].bookMotion
+      ? animatedSlide(opts.slides[slideIdx], opts.slides[slideIdx].bookMotion, p, gt, slideIdx)
+      : opts.slides[slideIdx];
+
     renderer.drawSlide(
       ctx,
-      opts.slides[slideIdx],
+      drawable,
       {
         // ekspor PDF/PPTX = gambar diam, jadi ekspresi netral (mulut tertutup)
         showAvatar: opts.showAvatar !== false,

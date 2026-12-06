@@ -18,6 +18,8 @@ import { SlideCanvas } from "@/components/SlideCanvas";
 import { BookPageView } from "@/components/BookPageView";
 import { autoplay } from "@/lib/autorun";
 import { preloadPixarAvatar } from "@/lib/pixar";
+import { neuralStatus } from "@/lib/ttsNeural";
+import { Narrator } from "@/lib/speech";
 import { recordPresentation } from "@/lib/export";
 import { bookToDeck, BOOK_KIND_LABEL, type Book } from "@/lib/book/types";
 import { useToast } from "@/components/ui";
@@ -35,7 +37,16 @@ import type { DeckSettings } from "@/lib/types";
  *  - Ada dua tautan langsung: unduh halaman ini sebagai gambar, dan rekam
  *    seluruh buku menjadi video (memakai mesin ekspor yang sudah ada).
  */
-export function BookReader({ book }: { book: Book }) {
+export function BookReader({
+  book,
+  onEdit,
+  canEdit,
+}: {
+  book: Book;
+  /** buka editor halaman (mode studio) */
+  onEdit?: (index: number) => void;
+  canEdit?: boolean;
+}) {
   const { push } = useToast();
   const [index, setIndex] = useState(0);
   const [playing, setPlaying] = useState(false);
@@ -45,6 +56,13 @@ export function BookReader({ book }: { book: Book }) {
   const [fullscreen, setFullscreen] = useState(false);
   const [avatarReady, setAvatarReady] = useState(0);
   const [recording, setRecording] = useState<number | null>(null);
+  /**
+   * Status layanan suara server. "belum" = sedang dicek. Bila layanan tidak
+   * hidup DAN peramban tidak punya suara perangkat, pemutaran hanya akan diam;
+   * itu harus diberitahukan, bukan dibiarkan terlihat seperti tombol rusak.
+   */
+  const [voice, setVoice] = useState<"belum" | "neural" | "perangkat" | "mati">("belum");
+  const warnedRef = useRef(false);
 
   const [progress, setProgress] = useState(0);
   const [dir, setDir] = useState<1 | -1>(1);
@@ -53,9 +71,13 @@ export function BookReader({ book }: { book: Book }) {
   const handleRef = useRef<ReturnType<typeof autoplay> | null>(null);
   const indexRef = useRef(0);
 
-  const page = book.pages[index];
-  const total = book.pages.length;
-  const deck = useMemo(() => bookToDeck(book), [book]);
+  // halaman yang disembunyikan editor tidak ditampilkan & tidak dinarasikan
+  const shown = useMemo(() => book.pages.map((p, i) => ({ p, i })).filter(({ p }) => !p.hidden), [book.pages]);
+  const current = shown[Math.min(index, Math.max(0, shown.length - 1))];
+  const page = current?.p ?? book.pages[0];
+  const total = shown.length;
+  const realIndex = current?.i ?? 0;
+  const deck = useMemo(() => shown.map(({ p, i }) => ({ ...p.slide, position: i, duration_sec: p.durationSec })), [shown]);
 
   const settings: DeckSettings = useMemo(
     () => ({
@@ -69,6 +91,19 @@ export function BookReader({ book }: { book: Book }) {
     }),
     [book.language, muted]
   );
+
+  // cek layanan suara sekali saat buku dibuka
+  useEffect(() => {
+    let alive = true;
+    neuralStatus().then((ok) => {
+      if (!alive) return;
+      if (ok) setVoice("neural");
+      else setVoice(Narrator.isSupported() ? "perangkat" : "mati");
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   // pastikan potret avatar sudah termuat sebelum frame pertama digambar
   useEffect(() => {
@@ -113,6 +148,19 @@ export function BookReader({ book }: { book: Book }) {
           onTalking: setTalking,
           onSlide: () => setIndex(i),
           onProgress: (p) => setProgress(p),
+          onVoice: (info) => {
+            if (/gagal|tidak tersedia/i.test(info.name)) {
+              setVoice("mati");
+              if (!warnedRef.current) {
+                warnedRef.current = true;
+                push("Suara tidak dapat diputar di peramban ini. Coba Chrome/Edge terbaru, atau tekan Putar sekali lagi.", "err");
+              }
+            } else if (/perangkat|server suara tidak/i.test(info.name)) {
+              setVoice("perangkat");
+            } else {
+              setVoice("neural");
+            }
+          },
           onEnd: () => {
             setPlaying(false);
             setTalking(false);
@@ -130,7 +178,7 @@ export function BookReader({ book }: { book: Book }) {
       );
       setPlaying(true);
     },
-    [autoAdvance, book.avatar, book.theme, book.title, deck, settings, stop, total]
+    [autoAdvance, book.avatar, book.theme, book.title, deck, push, settings, stop, total]
   );
 
   // hentikan pemutaran saat halaman diganti manual
@@ -151,6 +199,11 @@ export function BookReader({ book }: { book: Book }) {
     },
     [index, stop, total]
   );
+
+  // halaman berubah dari luar (mis. setelah editor menyimpan) → jaga posisi
+  useEffect(() => {
+    if (index > total - 1) setIndex(Math.max(0, total - 1));
+  }, [index, total]);
 
   // papan tombol: panah kiri/kanan membalik halaman
   useEffect(() => {
@@ -194,8 +247,8 @@ export function BookReader({ book }: { book: Book }) {
           progress: 0.4,
           state: animateState(1.2, { talking: false }) as any,
           narration: page.narration,
-          slideIndex: index,
-          slideTotal: total,
+          slideIndex: realIndex,
+          slideTotal: book.pages.length,
           projectTitle: book.title,
         },
         1600,
@@ -204,7 +257,7 @@ export function BookReader({ book }: { book: Book }) {
       const url = off.toDataURL("image/png");
       const a = document.createElement("a");
       a.href = url;
-      a.download = `${book.title.replace(/[^\w-]+/g, "-").toLowerCase()}-halaman-${index + 1}.png`;
+      a.download = `${book.title.replace(/[^\w-]+/g, "-").toLowerCase()}-halaman-${realIndex + 1}.png`;
       a.click();
       push(`Halaman ${index + 1} diunduh.`, "ok");
     } catch {
@@ -311,6 +364,14 @@ export function BookReader({ book }: { book: Book }) {
           <span className="text-[11px] text-slate-500">
             halaman {index + 1} / {total}
           </span>
+          {canEdit && onEdit && (
+            <button
+              onClick={() => onEdit(realIndex)}
+              className="rounded-lg border border-brand-500/40 bg-brand-500/10 px-2.5 py-1.5 text-[11px] font-semibold text-brand-200 hover:bg-brand-500/20"
+            >
+              Sunting halaman
+            </button>
+          )}
           <button
             onClick={downloadPage}
             className="rounded-lg border border-white/10 px-2.5 py-1.5 text-[11px] text-slate-300 hover:bg-white/5"
@@ -368,8 +429,8 @@ export function BookReader({ book }: { book: Book }) {
               slide={page.slide}
               theme={book.theme}
               avatar={book.avatar}
-              index={index}
-              total={total}
+              index={realIndex}
+              total={book.pages.length}
               projectTitle={book.title}
               narration={playing ? page.narration : undefined}
               captions={playing}
@@ -395,33 +456,71 @@ export function BookReader({ book }: { book: Book }) {
               </button>
             )}
           </div>
-          <p className="px-2 pb-1 text-[11px] leading-relaxed text-slate-500">
-            {BOOK_KIND_LABEL[page.kind]} · durasi video ±{page.durationSec}s ·{" "}
-            {book.avatar?.name || "narator"} membacakan naskah halaman ini
-          </p>
+          <div className="flex flex-wrap items-center gap-2 px-2 pb-1 text-[11px] leading-relaxed text-slate-500">
+            <span>
+              {BOOK_KIND_LABEL[page.kind]} · durasi video ±{page.durationSec}s ·{" "}
+              {book.avatar?.name || "narator"} membacakan naskah halaman ini
+            </span>
+            <span
+              className={clsx(
+                "chip !px-2 !py-0.5",
+                voice === "neural" && "border-brand-500/30 text-brand-200",
+                voice === "perangkat" && "border-amber-400/30 text-amber-200",
+                voice === "mati" && "border-rose-500/30 text-rose-200"
+              )}
+              title={
+                voice === "neural"
+                  ? "Suara dewasa dari layanan suara server"
+                  : voice === "perangkat"
+                    ? "Server suara tidak terjangkau — memakai suara bawaan peramban"
+                    : "Suara tidak tersedia"
+              }
+            >
+              <Volume2 size={11} />
+              {voice === "belum"
+                ? "memeriksa suara…"
+                : voice === "neural"
+                  ? "suara neural"
+                  : voice === "perangkat"
+                    ? "suara perangkat"
+                    : "suara mati"}
+            </span>
+            <button
+              onClick={() => playPage(index)}
+              className="rounded-md border border-white/10 px-2 py-0.5 text-[10px] text-slate-300 hover:bg-white/5"
+              title="Putar narasi halaman ini (uji dengar)"
+            >
+              uji dengar
+            </button>
+          </div>
         </div>
       </div>
 
       {/* pemilih halaman */}
       <div className="flex flex-wrap gap-1.5">
-        {book.pages.map((p, i) => (
+        {shown.map(({ p, i }, vi) => (
           <button
             key={p.id}
-            onClick={() => goto(i)}
-            title={`${i + 1}. ${p.title}`}
+            onClick={() => goto(vi)}
+            title={`${vi + 1}. ${p.title}`}
             className={clsx(
               "h-7 min-w-7 rounded-md border px-1.5 text-[10px] font-semibold transition",
-              i === index
+              vi === index
                 ? "border-transparent text-ink-950"
                 : p.kind === "latihan"
                   ? "border-white/10 bg-white/[0.06] text-slate-300 hover:bg-white/10"
                   : "border-white/10 text-slate-400 hover:bg-white/5"
             )}
-            style={i === index ? { background: book.theme.accent } : undefined}
+            style={vi === index ? { background: book.theme.accent } : undefined}
           >
-            {i + 1}
+            {vi + 1}
           </button>
         ))}
+        {book.pages.some((p) => p.hidden) && (
+          <span className="self-center pl-1 text-[10px] text-slate-500">
+            {book.pages.length - shown.length} halaman disembunyikan
+          </span>
+        )}
       </div>
     </div>
   );

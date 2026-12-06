@@ -21,8 +21,10 @@
 import { cleanText, paragraphs, sentenceCase, sentences, splitSections, titleCase, truncate } from "../engine";
 import { normalizeForSpeech } from "../speech";
 import { slideNarration } from "../narasi";
+import { composeSlide } from "./compose";
+import { suggestMotion } from "./motion";
 import type { AvatarConfig, Slide, Theme } from "../types";
-import type { Book, BookPage, BookPoint, BookQuestion, BookPageKind } from "./types";
+import type { Book, BookPage, BookPoint, BookQuestion, BookPageKind, BookSettings } from "./types";
 
 export type BookOptions = {
   title?: string;
@@ -39,6 +41,8 @@ export type BookOptions = {
   exercises?: boolean;
   /** sertakan halaman daftar isi (default true) */
   toc?: boolean;
+  /** identitas buku (instansi, penyusun, kode, tujuan pembelajaran) */
+  settings?: BookSettings;
 };
 
 /** Batas praktis satu halaman buku: 4 poin, narasi ±24 detik. */
@@ -595,7 +599,13 @@ export function generateBook(text: string, opts: BookOptions): Book {
     durationSec: 7,
   });
 
-  const complete: BookPage[] = pages.map((p, i) => ({ ...p, slide: slideFor(p, i, pages.length) }));
+  const complete: BookPage[] = pages.map((p, i) => ({
+    ...p,
+    // setiap halaman langsung punya gerakan yang masuk akal; editor boleh
+    // mengganti atau mematikannya per halaman.
+    motion: p.motion || suggestMotion(p.kind, !!p.image?.url),
+    slide: composeSlide({ ...(p as BookPage), motion: p.motion || suggestMotion(p.kind, !!p.image?.url) }, i),
+  }));
 
   return {
     id: `book_${Date.now().toString(36)}`,
@@ -608,8 +618,10 @@ export function generateBook(text: string, opts: BookOptions): Book {
     avatar: opts.avatar,
     pages: complete,
     createdAt: new Date().toISOString(),
-    version: 1,
+    version: 2,
     sourceName: opts.sourceName,
+    settings: opts.settings,
+    revisions: [{ at: new Date().toISOString(), what: "dibuat dari materi sumber" }],
   };
 }
 

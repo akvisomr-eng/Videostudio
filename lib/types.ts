@@ -50,6 +50,29 @@ export type DeckSettings = {
   voiceRate?: number;
 };
 
+/**
+ * Gerakan halaman yang dikenali renderer. Dihitung dari `applyBookPage()`
+ * (lib/book/compose) — slide biasa tidak mengisinya.
+ */
+export type SlideMotion = {
+  scale?: number;
+  dx?: number;
+  dy?: number;
+  rotate?: number;
+  /** 0..1 — kartu/teks masuk berurutan */
+  reveal?: number;
+  /** gaya masuk elemen teks */
+  entrance?: "fade" | "rise" | "pop";
+};
+
+export type SlidePageKind =
+  | "sampul"
+  | "daftar-isi"
+  | "materi"
+  | "latihan"
+  | "ringkasan"
+  | "penutup";
+
 export type Bullet = {
   text: string;
   metric?: string;
@@ -88,6 +111,15 @@ export type Slide = {
   image_url?: string | null;
   image_prompt?: string | null;
   duration_sec: number;
+  /** animasi halaman (hanya diisi mesin buku) */
+  motion?: SlideMotion;
+  /** jenis halaman buku, dipakai renderer untuk tata letak khusus */
+  pageKind?: SlidePageKind;
+  /**
+   * Gerakan kamera halaman buku (kenburns/pan/rise/pop). Disimpan di slide
+   * karena animasi diterapkan saat menggambar — bukan saat menyusun data.
+   */
+  bookMotion?: "none" | "kenburns" | "pan" | "rise" | "pop";
 };
 
 export type Project = {

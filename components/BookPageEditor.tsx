@@ -1,0 +1,492 @@
+"use client";
+
+/**
+ * Panel editorial satu halaman buku.
+ *
+ * Aturan yang dijaga: editor mengubah HATI halaman (teks, gambar, gerakan),
+ * bukan slide-nya. Simpan → `composeSlide()` membangun ulang video 16:9, jadi
+ * yang dilihat siswa di halaman teks selalu sama dengan yang dinarasikan.
+ *
+ * Semua medan punya pratinjau langsung di samping kanan (canvas), sehingga
+ * guru bisa memastikan gambar tidak menutupi judul atau poin terpotong.
+ */
+
+import { useEffect, useMemo, useRef, useState } from "react";
+import clsx from "clsx";
+import {
+  AlignLeft,
+  Check,
+  Eye,
+  EyeOff,
+  Image as ImageIcon,
+  ImagePlus,
+  Link2,
+  RotateCcw,
+  Sparkles,
+  Trash2,
+  Type,
+  X,
+} from "lucide-react";
+import type { Book, BookMotion, BookPage, BookPoint, BookQuestion } from "@/lib/book/types";
+import { BOOK_KIND_LABEL, BOOK_MOTION_LABEL } from "@/lib/book/types";
+import { composeSlide, loadImage } from "@/lib/book/compose";
+import { isUsableImageUrl } from "@/lib/book/media";
+import { estimateSpeechDuration } from "@/lib/book/timing";
+import { SlideCanvas } from "@/components/SlideCanvas";
+import { useToast } from "@/components/ui";
+
+const MOTIONS: BookMotion[] = ["none", "kenburns", "pan", "rise", "pop"];
+
+export function BookPageEditor({
+  book,
+  page,
+  index,
+  onChange,
+  onDelete,
+  onMove,
+  onDuplicate,
+  onClose,
+}: {
+  book: Book;
+  page: BookPage;
+  index: number;
+  onChange: (patch: Partial<BookPage>) => void;
+  onDelete: () => void;
+  onMove: (dir: -1 | 1) => void;
+  onDuplicate: () => void;
+  onClose: () => void;
+}) {
+  const { push } = useToast();
+  const [tab, setTab] = useState<"teks" | "gambar" | "video">("teks");
+  const [imgUrl, setImgUrl] = useState(page.image?.url || "");
+  const [imgState, setImgState] = useState<"kosong" | "memuat" | "siap" | "gagal">(
+    page.image?.url ? "memuat" : "kosong"
+  );
+  const fileRef = useRef<HTMLInputElement | null>(null);
+
+  // pratinjau slide mengikuti perubahan yang belum disimpan? Tidak — simpan
+  // eksplisit lebih aman, tapi pratinjau memakai nilai form agar guru melihat
+  // akibatnya sebelum menekan simpan.
+  const draft: BookPage = useMemo(
+    () => ({ ...page, image: page.image, motion: page.motion }),
+    [page]
+  );
+  const slide = useMemo(() => composeSlide(draft, index), [draft, index]);
+
+  // perkiraan durasi dari panjang narasi (dipakai bila guru mengubah naskah)
+  const autoSec = useMemo(() => estimateSpeechDuration(page.narration, book.language), [page.narration, book.language]);
+
+  useEffect(() => {
+    setImgUrl(page.image?.url || "");
+    setImgState(page.image?.url ? "memuat" : "kosong");
+  }, [page.id, page.image?.url]);
+
+  async function applyImage(next: { url?: string; name?: string; fallbackText?: string }) {
+    const url = next.url?.trim();
+    if (url && !isUsableImageUrl(url)) {
+      push("Tautan gambar harus diawali http(s):// atau berupa unggahan.", "err");
+      return;
+    }
+    onChange({
+      image: url || next.fallbackText ? { url, name: next.name, fallbackText: next.fallbackText, caption: page.image?.caption } : undefined,
+    });
+    if (!url) {
+      setImgState("kosong");
+      return;
+    }
+    setImgState("memuat");
+    const img = await loadImage(url);
+    setImgState(img ? "siap" : "gagal");
+    if (!img) push("Gambar tidak dapat dimuat. Periksa tautannya atau unggah berkas.", "err");
+  }
+
+  function pickFile(file: File) {
+    if (!file.type.startsWith("image/")) {
+      push("Berkas itu bukan gambar.", "err");
+      return;
+    }
+    if (file.size > 6 * 1024 * 1024) {
+      push("Gambar lebih dari 6 MB — kompres dulu agar buku tetap ringan.", "err");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const url = String(reader.result || "");
+      onChange({ image: { url, name: file.name, caption: page.image?.caption } });
+      setImgUrl(url);
+      setImgState("siap");
+      push("Gambar halaman diperbarui.", "ok");
+    };
+    reader.onerror = () => push("Gagal membaca berkas gambar.", "err");
+    reader.readAsDataURL(file);
+  }
+
+  const field = "w-full rounded-lg border border-white/10 bg-ink-950 px-2.5 py-2 text-xs text-slate-200 outline-none focus:border-brand-500/60";
+  const label = "text-[11px] font-semibold uppercase tracking-wide text-slate-400";
+
+  return (
+    <section className="rounded-2xl border border-white/10 bg-ink-900/70">
+      {/* kepala */}
+      <header className="flex flex-wrap items-center gap-2 border-b border-white/8 px-3 py-2">
+        <span className="chip !px-2 !py-0.5 text-[10px]">{BOOK_KIND_LABEL[page.kind]}</span>
+        <span className="text-xs font-semibold text-slate-200">
+          Halaman {index + 1} dari {book.pages.length}
+        </span>
+        <div className="ml-auto flex items-center gap-1">
+          <button onClick={() => onMove(-1)} disabled={index === 0} className="rounded-md border border-white/10 px-2 py-1 text-[11px] text-slate-300 disabled:opacity-30" title="Naikkan halaman">
+            ↑
+          </button>
+          <button
+            onClick={() => onMove(1)}
+            disabled={index === book.pages.length - 1}
+            className="rounded-md border border-white/10 px-2 py-1 text-[11px] text-slate-300 disabled:opacity-30"
+            title="Turunkan halaman"
+          >
+            ↓
+          </button>
+          <button onClick={onDuplicate} className="rounded-md border border-white/10 px-2 py-1 text-[11px] text-slate-300" title="Duplikat halaman">
+            ⧉
+          </button>
+          <button
+            onClick={() => onChange({ hidden: !page.hidden })}
+            className={clsx(
+              "rounded-md border px-2 py-1 text-[11px]",
+              page.hidden ? "border-rose-400/30 text-rose-200" : "border-white/10 text-slate-300"
+            )}
+            title={page.hidden ? "Tampilkan halaman" : "Sembunyikan dari pembaca & video"}
+          >
+            {page.hidden ? <EyeOff size={12} /> : <Eye size={12} />}
+          </button>
+          <button onClick={onDelete} className="rounded-md border border-rose-500/30 px-2 py-1 text-[11px] text-rose-200" title="Hapus halaman">
+            <Trash2 size={12} />
+          </button>
+          <button onClick={onClose} className="rounded-md border border-white/10 p-1 text-slate-300" title="Tutup editor">
+            <X size={13} />
+          </button>
+        </div>
+      </header>
+
+      {/* tab */}
+      <div className="flex gap-1 border-b border-white/8 px-2 py-1.5">
+        {(["teks", "gambar", "video"] as const).map((t) => (
+          <button
+            key={t}
+            onClick={() => setTab(t)}
+            className={clsx(
+              "rounded-md px-2.5 py-1 text-[11px] font-medium capitalize",
+              tab === t ? "bg-brand-500/15 text-brand-200" : "text-slate-400 hover:bg-white/5"
+            )}
+          >
+            {t === "teks" ? <Type size={11} className="mr-1 inline" /> : t === "gambar" ? <ImageIcon size={11} className="mr-1 inline" /> : <Sparkles size={11} className="mr-1 inline" />}
+            {t}
+          </button>
+        ))}
+      </div>
+
+      <div className="grid gap-3 p-3 lg:grid-cols-[1fr_320px]">
+        {/* formulir */}
+        <div className="space-y-3">
+          {tab === "teks" && (
+            <>
+              <div>
+                <label className={label}>Judul halaman</label>
+                <input value={page.title} onChange={(e) => onChange({ title: e.target.value })} className={clsx(field, "mt-1")} />
+              </div>
+              <div>
+                <label className={label}>Subjudul (opsional)</label>
+                <input
+                  value={page.subtitle || ""}
+                  onChange={(e) => onChange({ subtitle: e.target.value || undefined })}
+                  placeholder="satu kalimat pengantar"
+                  className={clsx(field, "mt-1")}
+                />
+              </div>
+
+              <div>
+                <label className={label}>Paragraf penjelasan</label>
+                <textarea
+                  value={page.body.join("\n\n")}
+                  onChange={(e) => onChange({ body: e.target.value.split(/\n{2,}/).map((s) => s.trim()).filter(Boolean) })}
+                  rows={4}
+                  placeholder="Pisahkan paragraf dengan satu baris kosong."
+                  className={clsx(field, "mt-1 leading-relaxed")}
+                />
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between">
+                  <label className={label}>Poin kunci (maks 4)</label>
+                  <button
+                    onClick={() => onChange({ points: [...page.points, { text: "" }] })}
+                    disabled={page.points.length >= 4}
+                    className="text-[11px] text-brand-300 disabled:opacity-40"
+                  >
+                    + tambah poin
+                  </button>
+                </div>
+                <div className="mt-1 space-y-1.5">
+                  {page.points.map((p, i) => (
+                    <div key={i} className="flex items-start gap-1.5">
+                      <span className="mt-2 text-[10px] text-slate-500">{String(i + 1).padStart(2, "0")}</span>
+                      <textarea
+                        value={p.text}
+                        onChange={(e) => {
+                          const next: BookPoint[] = page.points.map((x, k) => (k === i ? { ...x, text: e.target.value } : x));
+                          onChange({ points: next });
+                        }}
+                        rows={2}
+                        className={clsx(field, "leading-relaxed")}
+                      />
+                      <button
+                        onClick={() => onChange({ points: page.points.filter((_, k) => k !== i) })}
+                        className="mt-2 text-slate-500 hover:text-rose-300"
+                        title="Hapus poin"
+                      >
+                        <Trash2 size={12} />
+                      </button>
+                    </div>
+                  ))}
+                  {!page.points.length && <p className="text-[11px] text-slate-500">Belum ada poin. Halaman akan tampil sebagai teks saja.</p>}
+                </div>
+              </div>
+
+              {page.kind === "latihan" && (
+                <div>
+                  <div className="flex items-center justify-between">
+                    <label className={label}>Soal latihan</label>
+                    <button
+                      onClick={() => onChange({ questions: [...(page.questions || []), { question: "" }] })}
+                      className="text-[11px] text-brand-300"
+                    >
+                      + tambah soal
+                    </button>
+                  </div>
+                  <div className="mt-1 space-y-1.5">
+                    {(page.questions || []).map((q, i) => (
+                      <div key={i} className="rounded-lg border border-white/8 bg-white/[0.02] p-2">
+                        <textarea
+                          value={q.question}
+                          onChange={(e) => {
+                            const next: BookQuestion[] = (page.questions || []).map((x, k) => (k === i ? { ...x, question: e.target.value } : x));
+                            onChange({ questions: next });
+                          }}
+                          rows={2}
+                          className={clsx(field, "leading-relaxed")}
+                          placeholder={`Soal ${i + 1}`}
+                        />
+                        <div className="mt-1 flex items-center gap-1.5">
+                          <input
+                            value={q.hint || ""}
+                            onChange={(e) => {
+                              const next: BookQuestion[] = (page.questions || []).map((x, k) => (k === i ? { ...x, hint: e.target.value || undefined } : x));
+                              onChange({ questions: next });
+                            }}
+                            placeholder="petunjuk / kata kunci"
+                            className={clsx(field, "!py-1 text-[11px]")}
+                          />
+                          <button
+                            onClick={() => onChange({ questions: (page.questions || []).filter((_, k) => k !== i) })}
+                            className="text-slate-500 hover:text-rose-300"
+                          >
+                            <Trash2 size={12} />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </>
+          )}
+
+          {tab === "gambar" && (
+            <>
+              <div className="rounded-lg border border-dashed border-white/15 p-3 text-center">
+                <ImagePlus size={18} className="mx-auto text-slate-500" />
+                <p className="mt-1 text-[11px] text-slate-400">Unggah gambar (maks 6 MB, JPG/PNG/WebP)</p>
+                <button onClick={() => fileRef.current?.click()} className="btn-ghost mt-1.5 !px-2.5 !py-1 text-[11px]">
+                  Pilih berkas
+                </button>
+                <input
+                  ref={fileRef}
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) pickFile(f);
+                  }}
+                />
+              </div>
+
+              <div>
+                <label className={label}>
+                  <Link2 size={10} className="mr-1 inline" /> atau tempel tautan gambar
+                </label>
+                <div className="mt-1 flex gap-1.5">
+                  <input value={imgUrl} onChange={(e) => setImgUrl(e.target.value)} placeholder="https://…" className={field} />
+                  <button onClick={() => applyImage({ url: imgUrl })} className="rounded-lg bg-brand-500 px-2.5 text-[11px] font-semibold text-white">
+                    Pakai
+                  </button>
+                </div>
+                <p
+                  className={clsx(
+                    "mt-1 text-[11px]",
+                    imgState === "gagal" ? "text-rose-300" : imgState === "siap" ? "text-brand-300" : "text-slate-500"
+                  )}
+                >
+                  {imgState === "kosong" && "Belum ada gambar. Halaman tetap tampil tanpa panel gambar."}
+                  {imgState === "memuat" && "Memuat gambar…"}
+                  {imgState === "siap" && "Gambar siap. Untuk tautan luar, gambar diambil lewat proxy agar bisa direkam."}
+                  {imgState === "gagal" && "Gambar gagal dimuat — periksa tautannya."}
+                </p>
+              </div>
+
+              <div>
+                <label className={label}>Keterangan gambar</label>
+                <input
+                  value={page.image?.caption || ""}
+                  onChange={(e) =>
+                    onChange({ image: { ...(page.image || {}), caption: e.target.value } })
+                  }
+                  placeholder="mis. “Grafik konsumsi listrik 2020–2025”"
+                  className={clsx(field, "mt-1")}
+                />
+                <p className="mt-1 text-[11px] text-slate-500">Keterangan ikut tampil di caption video, jadi selalu ada konteks untuk siswa tunanetra.</p>
+              </div>
+
+              <div>
+                <label className={label}>Bila gambar tidak tersedia (kartu teks)</label>
+                <input
+                  value={page.image?.fallbackText || ""}
+                  onChange={(e) => onChange({ image: { ...(page.image || {}), fallbackText: e.target.value || undefined } })}
+                  placeholder="mis. “Diagram rangkaian seri”"
+                  className={clsx(field, "mt-1")}
+                />
+              </div>
+
+              {page.image?.url && (
+                <button
+                  onClick={() => {
+                    onChange({ image: undefined });
+                    setImgUrl("");
+                    setImgState("kosong");
+                  }}
+                  className="btn-ghost !px-2.5 !py-1 text-[11px] text-rose-200"
+                >
+                  <Trash2 size={12} /> Hapus gambar halaman
+                </button>
+              )}
+            </>
+          )}
+
+          {tab === "video" && (
+            <>
+              <div>
+                <label className={label}>Animasi halaman</label>
+                <div className="mt-1 grid grid-cols-2 gap-1.5">
+                  {MOTIONS.map((m) => (
+                    <button
+                      key={m}
+                      onClick={() => onChange({ motion: m })}
+                      className={clsx(
+                        "rounded-lg border px-2 py-1.5 text-left text-[11px]",
+                        (page.motion || "none") === m
+                          ? "border-brand-500/50 bg-brand-500/10 text-brand-200"
+                          : "border-white/10 text-slate-300 hover:bg-white/5"
+                      )}
+                    >
+                      {(page.motion || "none") === m && <Check size={10} className="mr-1 inline" />}
+                      {BOOK_MOTION_LABEL[m]}
+                    </button>
+                  ))}
+                </div>
+                <p className="mt-1 text-[11px] text-slate-500">
+                  Animasi ini dihitung dari gambar diam: zoom, geser, dan kemunculan kartu — deterministik, jadi
+                  pratinjau dan hasil rekaman sama.
+                </p>
+              </div>
+
+              <div>
+                <label className={label}>Naskah narasi (yang diucapkan)</label>
+                <textarea
+                  value={page.narration}
+                  onChange={(e) => onChange({ narration: e.target.value })}
+                  rows={6}
+                  className={clsx(field, "mt-1 leading-relaxed")}
+                />
+                <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px]">
+                  <span className="text-slate-500">
+                    {page.narration.split(/\s+/).filter(Boolean).length} kata · ±{autoSec}s
+                  </span>
+                  <button
+                    onClick={() => onChange({ durationSec: autoSec })}
+                    className="text-brand-300 hover:text-brand-200"
+                    title="Selaraskan durasi halaman dengan panjang naskah"
+                  >
+                    <AlignLeft size={10} className="mr-1 inline" /> samakan durasi
+                  </button>
+                  <span className="text-slate-600">·</span>
+                  <span className="text-slate-500">durasi halaman: {page.durationSec}s</span>
+                  <button
+                    onClick={() => onChange({ durationSec: Math.max(6, page.durationSec - 2) })}
+                    className="rounded border border-white/10 px-1.5 text-slate-300"
+                  >
+                    −
+                  </button>
+                  <button
+                    onClick={() => onChange({ durationSec: Math.min(90, page.durationSec + 2) })}
+                    className="rounded border border-white/10 px-1.5 text-slate-300"
+                  >
+                    +
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label className={label}>Catatan guru (tidak tampil ke siswa)</label>
+                <textarea
+                  value={page.note || ""}
+                  onChange={(e) => onChange({ note: e.target.value || undefined })}
+                  rows={2}
+                  placeholder="mis. “Siswa diminta menyiapkan baterai dan lampu untuk praktik.”"
+                  className={clsx(field, "mt-1")}
+                />
+              </div>
+
+              <button
+                onClick={() => onChange({ narration: page.narration, durationSec: autoSec, motion: page.motion })}
+                className="btn-ghost !px-2.5 !py-1 text-[11px]"
+                title="Kembalikan durasi sesuai naskah"
+              >
+                <RotateCcw size={12} /> rapikan durasi
+              </button>
+            </>
+          )}
+        </div>
+
+        {/* pratinjau */}
+        <aside className="space-y-1.5">
+          <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Pratinjau video halaman</p>
+          <div className="overflow-hidden rounded-xl border border-white/10 bg-black">
+            <SlideCanvas
+              slide={slide}
+              theme={book.theme}
+              avatar={book.avatar}
+              index={index}
+              total={book.pages.length}
+              projectTitle={book.title}
+              width={320}
+              className="w-full"
+              captions={false}
+            />
+          </div>
+          <p className="text-[10px] leading-relaxed text-slate-500">
+            Pratinjau memakai renderer yang sama dengan video final. Perubahan langsung terlihat; tekan simpan
+            pada panel buku untuk menetapkannya.
+          </p>
+        </aside>
+      </div>
+    </section>
+  );
+}

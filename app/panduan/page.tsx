@@ -89,6 +89,8 @@ const STEPS = [
     tips: [
       "Balik halaman dengan panah, tombol ← / →, atau pemilih halaman. “Lanjut otomatis” membalik halaman begitu videonya selesai.",
       "Pilih jenjang TK/PAUD untuk buku anak: halaman lebih ringkas, narasi ±40 kata, dan soal yang bisa dijawab dengan menunjuk benda di sekitar.",
+      "Mode “Studio buku” menambah editor halaman: ubah teks, unggah gambar, pilih animasi (zoom/geser/masuk), dan atur durasi video.",
+      "Tombol “Paket ajar” mengunduh satu ZIP berisi rencana ajar, bank soal CSV, subtitle SRT/VTT, dan PNG tiap halaman.",
       "Video tiap halaman bisa diunduh sebagai PNG, atau seluruh buku direkam menjadi satu video.",
     ],
   },
