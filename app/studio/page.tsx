@@ -595,8 +595,12 @@ function StudioInner() {
           if (wasAuto) next = { ...next, notes: auto };
         }
         const narration = (next.notes || "").trim() || slideNarration(next, i, prev.length, settings.language);
-        const need = neededSlideSeconds(narration, Number(next.duration_sec || 6));
-        if (need > Number(next.duration_sec || 0)) next = { ...next, duration_sec: need };
+        // minimum bicara (tanpa durasi pilihan pengguna) vs durasi yang diminta.
+        // Pengguna boleh MENDEKATKAN durasi, tapi tidak boleh di bawah kebutuhan
+        // bicara — dulu angka yang terlalu kecil langsung memotong narasi.
+        const speechNeed = neededSlideSeconds(narration, 0);
+        const requested = Number(next.duration_sec || 0) || 6;
+        next = { ...next, duration_sec: Math.max(speechNeed, requested) };
         return next;
       })
     );

@@ -58,6 +58,7 @@ ok(neededSlideSeconds("", 6) === 6, "narasi kosong → durasi minimum");
 const longNarr = "Kalimat satu pendek. Kalimat dua pendek. Kalimat tiga pendek. Kalimat empat pendek.";
 ok(neededSlideSeconds(longNarr, 6) >= Math.ceil(4 * 0.18 + 1.4 + 1.4), "jeda antar kalimat + ekor ikut dihitung");
 ok(neededSlideSeconds("Satu dua tiga.", 40) === 40, "durasi pilihan pengguna yang lebih panjang dihormati");
+ok(neededSlideSeconds("Satu dua tiga.", 0) < neededSlideSeconds("Satu dua tiga.", 6), "minSec 0 = kebutuhan bicara saja");
 
 console.log("2. Generator + agen buku pada semua jenjang");
 for (const level of ["TK", "SD kelas 1-3", "SD kelas 4-6", "SMP", "SMA"]) {

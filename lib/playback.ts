@@ -77,6 +77,8 @@ export function sentenceCount(text: string): number {
 export function neededSlideSeconds(narration: string, minSec = 6, wpm = 150): number {
   const text = (narration || "").trim();
   if (!text) return Math.max(minSec, 3);
+  // minSec = 0 dipakai untuk "kebutuhan bicara saja" (mis. saat pengguna
+  // sengaja menurunkan durasi slide yang naskahnya pendek).
   const pauses = Math.max(0, sentenceCount(text) - 1) * SENTENCE_PAUSE;
   return Math.max(minSec, Math.ceil(speechDuration(text, wpm) + pauses + TAIL));
 }
