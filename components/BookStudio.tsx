@@ -39,6 +39,7 @@ import {
 import { BookReader } from "@/components/BookReader";
 import { BookPageEditor } from "@/components/BookPageEditor";
 import { BookAgentsPanel } from "@/components/BookAgentsPanel";
+import { bookChanges } from "@/lib/agents/book";
 import { Progress, Spinner, useToast } from "@/components/ui";
 import { composeBook, composeSlide, preloadBookImages } from "@/lib/book/compose";
 import { renderPagePng } from "@/lib/book/render";
@@ -59,6 +60,8 @@ export function BookStudio({ initial, onExit }: { initial: Book; onExit: () => v
   const [busy, setBusy] = useState<Busy>(null);
   const [agentsOpen, setAgentsOpen] = useState(false);
   const history = useRef<Book[]>([]);
+  /** buku saat terakhir disimpan — dipakai untuk mencatat revisi yang jujur */
+  const savedRef = useRef<Book>(initial);
   const fileRef = useRef<HTMLInputElement | null>(null);
 
   // gambar dimuat lebih dulu supaya pratinjau tidak berkedip kosong
@@ -171,13 +174,26 @@ export function BookStudio({ initial, onExit }: { initial: Book; onExit: () => v
   }
 
   function save() {
-    const next = composeBook(book);
+    // catat revisi hanya bila memang ada yang berubah sejak simpan terakhir,
+    // supaya riwayat tidak penuh entri kosong
+    const delta = bookChanges(savedRef.current, book);
+    const withRev: Book = delta.changed
+      ? {
+          ...book,
+          revisions: [
+            ...(book.revisions || []),
+            { at: new Date().toISOString(), what: `disunting: ${delta.detail.slice(0, 3).join("; ")}${delta.changed > 3 ? `; +${delta.changed - 3} halaman lain` : ""}` },
+          ].slice(-40),
+        }
+      : book;
+    const next = composeBook(withRev);
     const res = saveActiveBook(next);
     if (!res.ok) {
       push(res.error || "Gagal menyimpan.", "err");
       return;
     }
     setBook(next);
+    savedRef.current = next;
     setDirty(false);
     push("Buku tersimpan di perangkat ini.", "ok");
   }
@@ -464,7 +480,33 @@ export function BookStudio({ initial, onExit }: { initial: Book; onExit: () => v
         <span className="flex items-center gap-1">
           <Download size={11} /> {book.revisions?.length || 0} revisi tercatat
         </span>
+        <a
+          href="#riwayat"
+          className="flex items-center gap-1 text-brand-300/80 hover:text-brand-200"
+          title="Lihat riwayat revisi di bagian bawah"
+        >
+          lihat riwayat
+        </a>
       </p>
+
+      {/* Riwayat revisi: bukti kerja agen & suntingan, tanpa harus membuka JSON */}
+      {!!book.revisions?.length && (
+        <details id="riwayat" className="rounded-2xl border border-white/10 bg-ink-900/60 px-3 py-2">
+          <summary className="cursor-pointer text-[11px] font-semibold text-slate-300">
+            Riwayat revisi ({book.revisions.length})
+          </summary>
+          <ol className="mt-1.5 space-y-1">
+            {[...book.revisions].reverse().slice(0, 20).map((r, i) => (
+              <li key={`${r.at}-${i}`} className="flex gap-2 text-[10px] text-slate-400">
+                <span className="shrink-0 tabular-nums text-slate-500">
+                  {new Date(r.at).toLocaleString("id-ID", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })}
+                </span>
+                <span>{r.what}</span>
+              </li>
+            ))}
+          </ol>
+        </details>
+      )}
     </div>
   );
 }
