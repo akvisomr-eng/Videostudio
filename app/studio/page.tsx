@@ -47,6 +47,7 @@ import {
 
 import { AvatarAny, AvatarStage, PixarBadge } from "@/components/AvatarStage";
 import { SlideCanvas } from "@/components/SlideCanvas";
+import { VideoEditor } from "@/components/VideoEditor";
 import { Modal, Progress, Spinner, Tabs, useToast } from "@/components/ui";
 import { AgentPanel } from "@/components/AgentPanel";
 import { ReviewPanel } from "@/components/ReviewPanel";
@@ -111,6 +112,7 @@ import {
   saveDeck,
   saveLocal,
   saveSources,
+  uploadAsset,
   uploadRenderBlob,
   uploadSourceFile,
   currentUser,
@@ -147,6 +149,7 @@ const LAYOUT_LABEL: Record<SlideKind, string> = {
   compare: "Perbandingan",
   chart: "Grafik",
   image: "Gambar",
+  video: "Video",
   timeline: "Timeline",
   closing: "Penutup",
 };
@@ -201,6 +204,7 @@ function StudioInner() {
   // generator avatar dari foto
   const [photoBusy, setPhotoBusy] = useState<string | null>(null);
   const [genReady, setGenReady] = useState<boolean | null>(null);
+  const [videoOpen, setVideoOpen] = useState(false);
   const [customList, setCustomList] = useState<LocalCustomAvatar[]>([]);
   const [genPreview, setGenPreview] = useState<{
     dataURL: string;
@@ -1770,10 +1774,29 @@ function StudioInner() {
                     onChange={(e) => e.target.files?.[0] && handlePhotoToAvatar(e.target.files[0])}
                   />
                   {genReady === false && (
-                    <p className="mt-1.5 text-[10px] leading-relaxed text-amber-300/80">
-                      Generator server belum aktif — foto akan distilasi di perangkat. Aktifkan dengan menambahkan
-                      secret <span className="font-mono">GEMINI_API_KEY</span> di project Supabase.
-                    </p>
+                    <div className="mt-1.5 rounded-lg border border-white/10 bg-white/[0.02] p-2">
+                      <p className="text-[10px] leading-relaxed text-slate-400">
+                        Avatar 3D (server) belum aktif. Foto tetap diproses di perangkat menjadi portrait ilustratif —
+                        hasilnya sudah bisa dipakai sebagai avatar. Untuk render 3D penuh, aktifkan generator server.
+                      </p>
+                      <details className="mt-1">
+                        <summary className="cursor-pointer text-[10px] font-semibold text-brand-300">
+                          Cara mengaktifkan (untuk admin sekolah)
+                        </summary>
+                        <ol className="mt-1 list-decimal space-y-0.5 pl-4 text-[10px] leading-relaxed text-slate-400">
+                          <li>
+                            Dapatkan kunci gambar dari Google AI Studio, lalu simpan sebagai secret{" "}
+                            <span className="font-mono text-slate-300">GEMINI_API_KEY</span> di project Supabase
+                            (Edge Functions → Secrets).
+                          </li>
+                          <li>
+                            Pastikan Edge Function <span className="font-mono text-slate-300">avatar-studio</span> sudah
+                            terdeploy dan mengembalikan <span className="font-mono">ready: true</span>.
+                          </li>
+                          <li>Muat ulang halaman Studio — tombol ini otomatis memakai server.</li>
+                        </ol>
+                      </details>
+                    </div>
                   )}
                 </div>
 
@@ -2173,6 +2196,9 @@ function StudioInner() {
                       className="hidden"
                       onChange={(e) => e.target.files?.[0] && attachImageToSlide(e.target.files[0])}
                     />
+                    <button onClick={() => setVideoOpen(true)} className="chip hover:border-brand-500/40 hover:text-brand-200">
+                      <Film size={11} /> Video
+                    </button>
                     {activeSlide.image_url && (
                       <button onClick={() => patchSlide(active, { image_url: null })} className="chip hover:border-rose-400/40 hover:text-rose-200">
                         <X size={11} /> Hapus gambar
@@ -2268,6 +2294,28 @@ function StudioInner() {
             className="w-full rounded-xl border border-white/10"
           />
         )}
+      </Modal>
+
+      {/* MODAL: video slide */}
+      <Modal open={videoOpen} onClose={() => setVideoOpen(false)} title={activeSlide ? `Video slide ${active + 1}` : "Video slide"} wide>
+        {activeSlide && (
+          <VideoEditor
+            slide={activeSlide}
+            language={settings.language}
+            aspect={settings.aspect}
+            accent={theme.accent}
+            onPatch={(patch) => patchSlide(active, patch)}
+            onUpload={async (file) => {
+              const up = await uploadAsset(file, "video");
+              return up ? { url: up.url, kind: "file" as const } : null;
+            }}
+          />
+        )}
+        <div className="mt-3 flex justify-end">
+          <button onClick={() => setVideoOpen(false)} className="btn-primary !py-2 text-xs">
+            Selesai
+          </button>
+        </div>
       </Modal>
 
       {/* MODAL: pintasan */}

@@ -116,6 +116,7 @@ export type SlideKind =
   | "compare"
   | "chart"
   | "image"
+  | "video"
   | "timeline"
   | "closing";
 
@@ -147,6 +148,14 @@ export type Slide = {
   hotspots?: import("./book/hotspot").Hotspot[];
   /** detik (dalam halaman) saat hotspot ke-n beranimasi otomatis di video */
   hotspotCues?: number[];
+  /**
+   * Video yang tampil di slide ini (unggahan, tautan langsung, YouTube/Vimeo).
+   * Disimpan sebagai sumber + poster agar proyek tetap ringan: berkas besar
+   * tidak ikut ke database, hanya URL-nya.
+   */
+  video?: import("./video").VideoSource | null;
+  /** storyboard/prompt yang dipakai untuk menghasilkan video slide ini */
+  scene?: import("./video").SceneShot | null;
 };
 
 export type Project = {

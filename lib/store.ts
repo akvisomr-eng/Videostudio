@@ -163,6 +163,18 @@ export async function saveDeck(projectId: string, slides: Slide[], deckTitle = "
       image_url: s.image_url || null,
       image_prompt: s.image_prompt || null,
       duration_sec: s.duration_sec || 15,
+      // kolom jsonb untuk data slide yang tidak punya kolom sendiri:
+      // video, storyboard, animasi halaman, dan hotspot buku interaktif.
+      // Tanpa ini, semua fitur itu hilang begitu proyek dimuat ulang.
+      meta: {
+        video: s.video || null,
+        scene: s.scene || null,
+        motion: s.motion || null,
+        bookMotion: s.bookMotion || null,
+        pageKind: s.pageKind || null,
+        hotspots: s.hotspots || null,
+        hotspotCues: s.hotspotCues || null,
+      },
     }));
     const { error: sErr } = await sb.from("slides").insert(rows);
     if (sErr) throw sErr;
@@ -183,7 +195,20 @@ export async function loadDeck(projectId: string): Promise<{ slides: Slide[]; de
   const deck = (decks || [])[0];
   if (!deck) return { slides: [] };
   const { data } = await sb.from("slides").select("*").eq("deck_id", deck.id).order("position");
-  return { slides: (data || []) as Slide[], deckId: deck.id };
+  const slides = (data || []).map((row: any) => {
+    const meta = row.meta && typeof row.meta === "object" ? row.meta : {};
+    return {
+      ...row,
+      video: meta.video || null,
+      scene: meta.scene || null,
+      motion: meta.motion || undefined,
+      bookMotion: meta.bookMotion || undefined,
+      pageKind: meta.pageKind || undefined,
+      hotspots: meta.hotspots || undefined,
+      hotspotCues: meta.hotspotCues || undefined,
+    } as Slide;
+  });
+  return { slides, deckId: deck.id };
 }
 
 export async function saveSources(projectId: string, sources: Source[]) {
@@ -257,6 +282,44 @@ export async function uploadRenderBlob(userId: string, projectId: string, blob: 
   if (error) return null;
   const { data } = sb.storage.from("renders").getPublicUrl(path);
   return { path, url: data.publicUrl };
+}
+
+/**
+ * Unggah aset media (video/poster) untuk slide.
+ *
+ * Login  → Supabase Storage `assets` (URL publik, proyek tetap ringan).
+ * Demo   → data URL perangkat, dibatasi agar localStorage tidak penuh/rusak.
+ * Mengembalikan `null` bila gagal supaya pemanggil bisa menampilkan pesan jujur
+ * (lebih baik daripada menyimpan slide dengan video yang tidak ada).
+ */
+export async function uploadAsset(
+  file: File,
+  kind: "video" | "image" = "video"
+): Promise<{ url: string; path?: string } | null> {
+  const sb = supabaseBrowser();
+  const user = await currentUser();
+  const clean = (file.name || kind).replace(/[^\w.-]+/g, "-").slice(-60);
+  const ext = (/\.([a-z0-9]+)$/i.exec(file.name || "") || [])[1] || (kind === "video" ? "mp4" : "png");
+
+  if (user) {
+    const path = `${user.id}/${kind}/${Date.now().toString(36)}-${clean}`;
+    const { error } = await sb.storage.from("assets").upload(path, file, {
+      contentType: file.type || (kind === "video" ? "video/mp4" : "image/png"),
+      upsert: false,
+    });
+    if (error) return null;
+    return { url: sb.storage.from("assets").getPublicUrl(path).data.publicUrl, path };
+  }
+
+  // mode demo: batas 24 MB supaya tidak menghabiskan kuota perangkat
+  if (file.size > 24 * 1024 * 1024) return null;
+  const data = await new Promise<string>((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result));
+    r.onerror = () => reject(new Error("Gagal membaca berkas"));
+    r.readAsDataURL(file);
+  }).catch(() => null);
+  return data ? { url: data } : null;
 }
 
 export async function listRenders(projectId: string) {

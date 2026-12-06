@@ -29,9 +29,10 @@ export async function renderPagePng(
   const width = opts.width ?? 1600;
   const height = Math.round((width * 900) / 1600);
 
-  const [{ SlideRenderer, preloadSlideImages }, { animateState }] = await Promise.all([
+  const [{ SlideRenderer, preloadSlideImages }, { animateState }, { preloadVideos }] = await Promise.all([
     import("../renderer"),
     import("../avatar"),
+    import("../video"),
   ]);
   await Promise.all([
     preloadPixarAvatar(book.avatar?.preset),
@@ -39,6 +40,11 @@ export async function renderPagePng(
     // gambar halaman harus termuat SEBELUM frame digambar; tanpanya ekspor PNG
     // menghasilkan panel gambar kosong pada instance renderer yang baru.
     preloadSlideImages(book.pages.map((p) => p.slide?.image_url)),
+    // video halaman (bila ada) harus punya frame sebelum digambar
+    preloadVideos(
+      book.pages.map((p) => p.slide?.video?.url),
+      book.pages.map((p) => p.slide?.video?.poster || p.slide?.image_url)
+    ),
   ]);
 
   const canvas = document.createElement("canvas");
@@ -63,6 +69,7 @@ export async function renderPagePng(
       avatar: book.avatar,
       settings: { captions: opts.captions ?? false, narrator: true },
       time: seconds,
+      localTime: seconds,
       progress: at,
       state: animateState(seconds, { talking: false }) as any,
       narration: page.narration,

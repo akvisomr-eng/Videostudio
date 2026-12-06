@@ -9,7 +9,8 @@
     "start": "NEXT_DIST_DIR=.next-build next start -H 0.0.0.0 -p 3000",
     "lint": "next lint",
     "check:agents": "npx esbuild scripts/check-agents.mjs --bundle --platform=node --format=esm --outfile=.next-build/check-agents.mjs --log-level=error && node .next-build/check-agents.mjs",
-    "check:book": "npx esbuild scripts/check-book-agents.mjs --bundle --platform=node --format=esm --outfile=.next-build/check-book.mjs --log-level=error && node .next-build/check-book.mjs"
+    "check:book": "npx esbuild scripts/check-book-agents.mjs --bundle --platform=node --format=esm --outfile=.next-build/check-book.mjs --log-level=error && node .next-build/check-book.mjs",
+    "check:video": "npx esbuild scripts/check-video.mjs --bundle --platform=node --format=esm --outfile=.next-build/check-video.mjs --log-level=error && node .next-build/check-video.mjs"
   },
   "dependencies": {
     "@supabase/ssr": "^0.5.2",

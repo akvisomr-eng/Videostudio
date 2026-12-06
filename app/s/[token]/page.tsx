@@ -9,6 +9,7 @@ import { autoplay } from "@/lib/autorun";
 import { getSharedDeck } from "@/lib/store";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { aspectSize, type Project, type Slide } from "@/lib/types";
+import { pauseAllVideos } from "@/lib/video";
 
 export default function SharePage() {
   const { token } = useParams<{ token: string }>();
@@ -21,6 +22,12 @@ export default function SharePage() {
   const [talking, setTalking] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const handle = useRef<any>(null);
+
+  // saat pindah slide / mulai memutar, hentikan video yang sedang berjalan
+  // supaya tidak ada dua suara bersamaan
+  useEffect(() => {
+    pauseAllVideos();
+  }, [active, playing]);
 
   useEffect(() => {
     (async () => {
@@ -167,6 +174,35 @@ export default function SharePage() {
             )
           )}
         </div>
+
+        {/* video slide dengan suara: pemutar sendiri agar penonton mendengar
+            audionya (kanvas selalu bisu, sama seperti saat direkam) */}
+        {!playing && slides[active]?.video &&
+          (slides[active].video!.kind === "youtube" || slides[active].video!.kind === "vimeo") && (
+            <div className="mt-3 overflow-hidden rounded-xl border border-white/10 bg-black">
+              <iframe
+                src={
+                  slides[active].video!.kind === "youtube"
+                    ? `https://www.youtube-nocookie.com/embed/${slides[active].video!.providerId}?rel=0`
+                    : `https://player.vimeo.com/video/${slides[active].video!.providerId}`
+                }
+                className="aspect-video w-full"
+                allow="accelerometer; clipboard-write; encrypted-media; picture-in-picture"
+                title={slides[active].video!.label || "Video slide"}
+              />
+            </div>
+          )}
+        {!playing && slides[active]?.video && slides[active].video!.kind !== "youtube" && slides[active].video!.kind !== "vimeo" && (
+          <div className="mt-3 overflow-hidden rounded-xl border border-white/10 bg-black">
+            <video
+              src={slides[active].video!.url}
+              poster={slides[active].video!.poster || undefined}
+              controls
+              playsInline
+              className="w-full"
+            />
+          </div>
+        )}
 
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-1.5">

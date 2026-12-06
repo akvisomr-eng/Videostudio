@@ -294,6 +294,34 @@ export default function PanduanPage() {
           </p>
         </section>
 
+        {/* video */}
+        <section className="card mt-3 p-5">
+          <p className="mb-2 flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.16em] text-slate-400">
+            <Film size={13} /> Video di slide & Studio Video
+          </p>
+          <p className="max-w-3xl text-sm leading-relaxed text-slate-300">
+            Slide tidak harus teks. Unggah video (MP4/WebM) atau tempel tautan YouTube/Vimeo lewat tombol{" "}
+            <span className="text-brand-300">Video</span> di editor slide — video ikut terekam beserta suaranya. Butuh
+            klip baru? Buka <Link href="/video" className="text-brand-300 underline">Studio Video</Link>: setiap slide
+            menjadi satu adegan dengan prompt siap tempel untuk generator video maupun image-to-video.
+          </p>
+          <ul className="mt-3 grid gap-1.5 sm:grid-cols-2">
+            {[
+              "Prompt lengkap otomatis: subjek, aksi, latar, gaya, kamera, durasi, rasio, dan larangan kualitas",
+              "Image → video: poster slide dipakai sebagai frame awal, identitas gambar dijaga",
+              "Video mulai dari detik 0 tiap slide, poster dipakai untuk PNG/PDF",
+              "Suara video ikut masuk ke rekaman; narasi tidak bertabrakan",
+              "YouTube/Vimeo tampil di pratinjau, rekaman memakai poster (iframe tidak bisa direkam)",
+              "Tanpa kunci API — pilih generator sendiri, termasuk yang gratis",
+            ].map((t) => (
+              <li key={t} className="flex items-start gap-2 text-[12px] leading-relaxed text-slate-400">
+                <CheckCircle2 size={13} className="mt-0.5 shrink-0 text-brand-300/80" />
+                <span>{t}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+
         {/* pintasan */}
         <section className="card mt-3 p-5">
           <p className="mb-3 flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.16em] text-slate-400">

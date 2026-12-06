@@ -9,6 +9,7 @@ import {
   Library,
   Clapperboard,
   Clock,
+  Film,
   FileText,
   Layers,
   LogOut,
@@ -114,6 +115,9 @@ export default function DashboardPage() {
             </span>
             <Link href="/buku" className="btn-ghost !px-2.5 !py-2 text-xs">
               <Library size={14} /> <span className="hidden sm:inline">Buku</span>
+            </Link>
+            <Link href="/video" className="btn-ghost !px-2.5 !py-2 text-xs">
+              <Film size={13} /> Video
             </Link>
             <Link href="/panduan" className="btn-ghost !px-2.5 !py-2 text-xs">
               <BookOpen size={14} /> <span className="hidden sm:inline">Panduan</span>

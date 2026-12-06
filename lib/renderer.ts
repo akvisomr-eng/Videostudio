@@ -4,6 +4,7 @@ import { PRESET_LANDMARKS } from "./face";
 import { drawPortrait } from "./portrait";
 import { makeFaceFrame } from "./facefx";
 import type { AvatarConfig, Bullet, ChartSpec, Slide, SlideMotion, Theme } from "./types";
+import { cachedFrame, canEmbedInCanvas, getPoster, getVideo, syncVideo, type VideoSource } from "./video";
 
 /** Ruang koordinat virtual (16:9). Semua layout digambar relatif ke sini. */
 export const VW = 1600;
@@ -25,6 +26,12 @@ export type RenderOptions = {
   projectTitle?: string;
   watermark?: boolean;
   showAvatar?: boolean;
+  /**
+   * Detik DI DALAM slide ini (bukan waktu global). Video slide memakai nilai
+   * ini supaya klip selalu mulai dari detik 0 saat halaman berganti, sama
+   * seperti animasi titik sentuh.
+   */
+  localTime?: number;
 };
 
 const FONT_STACK = `"Inter", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif`;
@@ -102,7 +109,9 @@ export class SlideRenderer {
     else if (layout === "compare") this.drawCompare(ctx, slide, opts, appear);
     else if (layout === "timeline") this.drawTimeline(ctx, slide, opts, appear);
     else if (layout === "agenda") this.drawAgenda(ctx, slide, opts, appear);
-    else if (layout === "image") this.drawImageSlide(ctx, slide, opts, appear);
+    // "video" memakai komposisi panel gambar (video menggantikan gambar);
+    // sampul/penutup bergaya layar penuh ditangani drawFullImagePage.
+    else if (layout === "image" || layout === "video") this.drawImageSlide(ctx, slide, opts, appear);
     else this.drawBullets(ctx, slide, opts, appear);
 
     this.drawChrome(ctx, slide, opts);
@@ -876,8 +885,26 @@ export class SlideRenderer {
     const zoom = m.scale ?? 1;
     ctx.save();
     ctx.globalAlpha = a;
+    const vid = s.video && s.video.full !== false ? s.video : null;
     const img = s.image_url ? this.getImage(s.image_url) : null;
-    if (img && img.complete && img.naturalWidth) {
+    if (vid) {
+      // video layar penuh: frame digambar langsung, tanpa animasi kamera
+      const ok = this.drawVideoInto(ctx, vid, { x: 0, y: 0, w: VW, h: VH, radius: 0 }, o);
+      if (!ok && img && img.complete && img.naturalWidth) {
+        // video belum siap (mis. ekspor PNG di perangkat lambat): pakai gambar
+        // slide apa adanya, jangan tinggalkan layar kosong
+        ctx.imageSmoothingQuality = "high";
+        ctx.drawImage(img, 0, 0, VW, VH);
+      }
+      if (ok || (img && img.complete && img.naturalWidth)) {
+        const g = ctx.createLinearGradient(0, 0, VW * 0.85, 0);
+        g.addColorStop(0, "rgba(4,10,18,0.92)");
+        g.addColorStop(0.55, "rgba(4,10,18,0.62)");
+        g.addColorStop(1, "rgba(4,10,18,0.12)");
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, VW, VH);
+      }
+    } else if (img && img.complete && img.naturalWidth) {
       const w = VW * zoom;
       const h = VH * zoom;
       const dx = (VW - w) / 2 + (m.dx || 0);
@@ -930,6 +957,120 @@ export class SlideRenderer {
     ctx.restore();
   }
 
+  /**
+   * Gambar satu frame video ke kotak tertentu (mode `cover`).
+   *
+   * Urutan cadangan: frame video → poster → kotak keterangan. Tanpa ini,
+   * slide video yang belum termuat akan tampil sebagai kotak kosong di
+   * rekaman/PNG dan guru mengira videonya hilang.
+   */
+  private drawVideoInto(
+    ctx: CanvasRenderingContext2D,
+    src: VideoSource,
+    box: { x: number; y: number; w: number; h: number; radius: number },
+    o: RenderOptions
+  ): boolean {
+    const { x, y, w, h, radius } = box;
+    let media: CanvasImageSource | null = null;
+    let mw = 16;
+    let mh = 9;
+
+    if (canEmbedInCanvas(src) && /\.(mp4|webm|ogv|ogg|mov|m4v)(\?|#|$)|^(data:|blob:)/i.test(src.url)) {
+      const seconds = Math.max(0, (o.localTime ?? o.time) + (src.start || 0));
+      const v = syncVideo(src.url, seconds, true);
+      if (v && v.readyState >= 2 && v.videoWidth) {
+        media = v;
+        mw = v.videoWidth;
+        mh = v.videoHeight;
+      }
+    }
+    // poster & frame cadangan
+    if (!media) {
+      const poster = getPoster(src.poster);
+      if (poster && poster.complete && poster.naturalWidth) {
+        media = poster;
+        mw = poster.naturalWidth;
+        mh = poster.naturalHeight;
+      }
+    }
+    if (!media) {
+      const cached = cachedFrame(src.url);
+      if (cached) {
+        media = cached;
+        mw = cached.width;
+        mh = cached.height;
+      }
+    }
+
+    if (!media) {
+      ctx.save();
+      ctx.strokeStyle = rgba(o.theme.accent, 0.3);
+      ctx.setLineDash([10, 10]);
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      roundRect(ctx, x + 24, y + 24, w - 48, h - 48, Math.max(8, radius - 8));
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.font = `600 22px ${FONT_STACK}`;
+      ctx.fillStyle = "rgba(220,236,252,0.55)";
+      ctx.textAlign = "center";
+      wrap(ctx, src.label || "Video belum termuat", w - 100, 2).forEach((line, i, arr) =>
+        ctx.fillText(line, x + w / 2, y + h / 2 + (i - (arr.length - 1) / 2) * 30)
+      );
+      ctx.textAlign = "left";
+      ctx.restore();
+      return false;
+    }
+
+    // cover: penuhi kotak tanpa menyisakan tepi
+    const scale = Math.max(w / mw, h / mh);
+    const dw = mw * scale;
+    const dh = mh * scale;
+    const dx = x + (w - dw) / 2;
+    const dy = y + (h - dh) / 2;
+    ctx.save();
+    if (radius > 0) {
+      ctx.beginPath();
+      roundRect(ctx, x, y, w, h, radius);
+      ctx.clip();
+    }
+    ctx.imageSmoothingQuality = "high";
+    try {
+      ctx.drawImage(media as any, dx, dy, dw, dh);
+    } catch {
+      /* frame lintas-origin: biarkan poster/latar yang tampil */
+      ctx.restore();
+      return false;
+    }
+    ctx.restore();
+    return true;
+  }
+
+  /** Tanda kecil "video" di sudut panel agar jenis media jelas saat diam. */
+  private drawVideoBadge(ctx: CanvasRenderingContext2D, x: number, y: number, label = "VIDEO", accent = "#12cf90") {
+    ctx.save();
+    const w = 92;
+    const h = 30;
+    ctx.fillStyle = "rgba(4,10,18,0.72)";
+    ctx.beginPath();
+    roundRect(ctx, x, y, w, h, 15);
+    ctx.fill();
+    ctx.strokeStyle = rgba(accent, 0.55);
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+    ctx.fillStyle = accent;
+    ctx.beginPath();
+    ctx.moveTo(x + 18, y + 10);
+    ctx.lineTo(x + 18, y + 20);
+    ctx.lineTo(x + 27, y + 15);
+    ctx.closePath();
+    ctx.fill();
+    ctx.font = `700 13px ${FONT_STACK}`;
+    ctx.fillStyle = "rgba(226,240,255,0.9)";
+    ctx.fillText(label, x + 34, y + 20);
+    ctx.restore();
+  }
+
   private drawImageSlide(ctx: CanvasRenderingContext2D, s: Slide, o: RenderOptions, a: number) {
     const accent = o.theme.accent;
     // sampul/penutup bergambar memakai komposisi penuh, bukan panel di kiri
@@ -954,7 +1095,14 @@ export class SlideRenderer {
     ctx.strokeStyle = "rgba(255,255,255,0.08)";
     ctx.stroke();
 
-    if (s.image_url) {
+    if (s.video) {
+      const ok = this.drawVideoInto(ctx, s.video, { x: boxX, y: boxY, w: boxW, h: boxH, radius: 24 }, o);
+      if (ok) {
+        this.drawVideoBadge(ctx, boxX + 18, boxY + 18, "VIDEO", accent);
+        loaded = true;
+      }
+    }
+    if (!loaded && s.image_url) {
       const img = this.getImage(s.image_url);
       if (img && img.complete && img.naturalWidth) {
         // `cover` + zoom/geser: animasi kamera tidak boleh menyisakan tepi kosong
@@ -993,7 +1141,7 @@ export class SlideRenderer {
         loaded = true;
       }
     }
-    if (!loaded) {
+    if (!loaded && !s.video) {
       // Gambar gagal dimuat (tautan mati / belum diunggah). Jangan biarkan
       // kotak kosong tanpa penjelasan — tampilkan keterangan yang bisa dibaca,
       // plus ikon bingkai agar tetap terlihat disengaja.

@@ -361,6 +361,7 @@ export function autoplay(canvas: HTMLCanvasElement, opts: AutoplayOpts, cbs: Aut
         avatar: opts.avatar,
         settings: { ...opts.settings },
         time: globalT,
+        localTime: elapsedNow / 1000,
         progress,
         state: state as any,
         narration: opts.settings?.captions ? currentNarration : undefined,

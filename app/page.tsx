@@ -109,6 +109,7 @@ export default function LandingPage() {
           <a href="#alur" className="transition hover:text-white">Cara Kerja</a>
           <a href="#avatar" className="transition hover:text-white">Avatar 3D</a>
           <Link href="/buku" className="transition hover:text-white">Buku Pelajaran</Link>
+          <Link href="/video" className="transition hover:text-white">Studio Video</Link>
           <Link href="/panduan" className="transition hover:text-white">Panduan</Link>
         </nav>
         <div className="flex items-center gap-2">
@@ -354,6 +355,7 @@ export default function LandingPage() {
           <p className="flex items-center gap-4">
             <Link href="/login" className="hover:text-slate-300">Masuk</Link>
             <Link href="/studio?demo=1" className="hover:text-slate-300">Demo</Link>
+            <Link href="/video" className="hover:text-slate-300">Studio Video</Link>
             <Link href="/panduan" className="hover:text-slate-300">Panduan</Link>
             <a href="#fitur" className="hover:text-slate-300">Fitur</a>
           </p>

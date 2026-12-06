@@ -239,10 +239,47 @@ perhitungan yang sama dengan agen Tata Letak.
 3. Unggah foto setengah badan dengan wajah terlihat jelas.
 4. Periksa hasil, lalu tekan **Simpan & pakai**.
 
+**Bila muncul pesan “Generator server belum aktif”.** Itu artinya Edge Function
+`avatar-studio` tidak menemukan kunci penyedia gambar, jadi foto diproses di
+perangkat menjadi portrait ilustratif (hasil tetap bisa disimpan & dipakai).
+Untuk render 3D penuh: simpan kunci gambar dari Google AI Studio sebagai secret
+`GEMINI_API_KEY` pada project Supabase (Edge Functions → Secrets), pastikan
+fungsi `avatar-studio` terdeploy, lalu muat ulang Studio. Pesan di aplikasi kini
+memuat langkah ini secara ringkas.
+
 Avatar hasil generator tetap berkedip, menggerakkan kepala, dan lipsync seperti template bawaan.
 Generator berjalan lewat Supabase Edge Function `avatar-studio` yang memegang kredensial penyedia
 gambar; tambahkan secret `GEMINI_API_KEY` pada project Supabase untuk mengaktifkannya. Bila secret
 belum ada, foto tetap diolah menjadi portrait ilustratif langsung di perangkat.
+
+## Video di slide (dan generator prompt video)
+Presentasi tidak harus berisi teks saja. Ada dua cara menambahkan video:
+
+1. **Video yang sudah ada** — di Studio, buka slide → tombol **Video**.
+   - **Unggah berkas** MP4/WebM: disimpan ke Storage `assets` (login) atau di
+     perangkat (mode demo). Poster diambil otomatis dari frame pertama.
+   - **Tempel tautan**: YouTube, Vimeo, atau URL berkas video langsung.
+2. **Buat video baru** — buka **Studio Video** (`/video`). Setiap slide menjadi
+   satu adegan dengan **prompt video siap tempel** (subjek, aksi, latar, gaya,
+   gerak kamera, durasi, rasio, plus larangan kualitas). Salin prompt ke
+   generator video / **image-to-video** pilihan Anda, unduh klipnya, lalu unggah
+   kembali ke adegan tersebut.
+
+Yang perlu diketahui:
+
+- **Video ikut terekam.** Saat merekam presentasi, frame video digambar ke
+  kanvas dan **suaranya disalurkan ke hasil rekaman** (narasi tetap berjalan di
+  speaker). PNG/PDF memakai poster slide.
+- **YouTube/Vimeo tidak bisa direkam.** Piksel iframe tidak dapat diambil
+  peramban, jadi rekaman memakai poster dan pemutar video ditampilkan di
+  pratinjau/halaman share. Untuk rekaman berisi videonya, unggah berkasnya.
+- **Video mulai dari detik 0 tiap slide.** Waktu video mengikuti detik di dalam
+  slide (`localTime`), sama seperti animasi titik sentuh — bukan waktu global.
+- **Mode layar penuh atau panel kiri.** Video bisa menggantikan panel gambar
+  (default) atau tampil penuh dengan teks di atasnya.
+- **Tanpa kunci API.** Prompt disusun di perangkat dan deterministik, sehingga
+  fitur ini tidak pernah "belum aktif" dan guru bebas memilih generator
+  (termasuk yang gratis).
 
 ## Suara narasi
 - Teks dinormalisasi dulu (simbol, singkatan, angka) sebelum diucapkan.

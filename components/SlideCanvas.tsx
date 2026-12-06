@@ -101,6 +101,8 @@ export function SlideCanvas({
           avatar,
           settings: { captions, narrator: true },
           time: t,
+          // detik di dalam slide: video slide mulai dari frame awal tiap halaman
+          localTime: t,
           progress,
           state: state as any,
           narration,

@@ -9,6 +9,7 @@ import { animateState } from "./avatar";
 import { aspectSize, type AvatarConfig, type DeckSettings, type Slide, type Theme } from "./types";
 import { pickNeuralVoice, synthesizeSpeech } from "./ttsNeural";
 import { animatedSlide } from "./book/compose";
+import { getVideo, preloadVideos } from "./video";
 
 /** Render semua slide menjadi array canvas resolusi tinggi. */
 export async function renderSlideCanvases(
@@ -226,6 +227,43 @@ export async function recordPresentation(opts: RecordOptions) {
 
   await preloadPixarAvatar(opts.avatar?.preset);
 
+  // Video slide harus siap sebelum frame pertama direkam, kalau tidak detik
+  // awal tiap slide akan terekam sebagai kotak kosong.
+  await preloadVideos(
+    opts.slides.map((s) => s.video?.url),
+    opts.slides.map((s) => s.video?.poster || s.image_url)
+  );
+
+  /**
+   * Audio video slide ikut terekam? Ya, bila video punya suara.
+   *
+   * Elemen video diputar tanpa suara di speaker (supaya tidak menabrak narasi
+   * dan memenuhi syarat autoplay), lalu suaranya disalurkan ke bus rekaman.
+   * Tanpa langkah ini, rekaman akan bisu video — padahal guru mengunggah video
+   * yang mungkin berisi penjelasan.
+   */
+  const videoNodes: { el: HTMLMediaElement; src: MediaElementAudioSourceNode; gain: GainNode }[] = [];
+  function wireVideoAudio() {
+    if (!ac || !dest) return;
+    for (const s of opts.slides) {
+      const url = s.video?.url;
+      if (!url) continue;
+      const el = getVideo(url);
+      if (!el) continue;
+      if (videoNodes.some((v) => v.el === el)) continue;
+      try {
+        const src = ac.createMediaElementSource(el);
+        const gain = ac.createGain();
+        gain.gain.value = 0.9;
+        // hanya ke rekaman: speaker tetap milik narasi
+        src.connect(gain).connect(dest);
+        videoNodes.push({ el, src, gain });
+      } catch {
+        // elemen yang sama sudah terhubung ke context lain — lewati
+      }
+    }
+  }
+
   const canvas = document.createElement("canvas");
   canvas.width = width;
   canvas.height = height;
@@ -256,6 +294,8 @@ export async function recordPresentation(opts: RecordOptions) {
   } catch {
     /* opsional */
   }
+
+  wireVideoAudio();
 
   /* ---- narasi neural: sintesis per slide, diputar & direkam ---- */
   const lang: "id" | "en" = (opts.settings?.language as any) === "en" ? "en" : "id";
@@ -407,6 +447,7 @@ export async function recordPresentation(opts: RecordOptions) {
         avatar: opts.avatar,
         settings: opts.settings,
         time: gt,
+        localTime: elapsed / 1000,
         progress: p,
         state: {
           ...animateState(gt, { talking: opts.animate !== false }),
@@ -447,6 +488,11 @@ export async function recordPresentation(opts: RecordOptions) {
     stopped = true;
     cancelAnimationFrame(raf);
     stopNeuralAudio();
+    for (const v of videoNodes) {
+      try {
+        v.el.pause();
+      } catch {}
+    }
     setTimeout(() => {
       try {
         recorder?.stop();
