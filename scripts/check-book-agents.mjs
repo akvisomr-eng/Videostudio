@@ -21,6 +21,7 @@ import { runBookAgents, splitPage, packPoints, findingCounts } from "../lib/agen
 import { narrationForPage } from "../lib/book/narrate.ts";
 import { speechSeconds, estimateSpeechDuration } from "../lib/book/timing.ts";
 import { shouldAdvance, isVoiceDead } from "../lib/playback.ts";
+import { bookSrt } from "../lib/book/video.ts";
 
 let failed = 0;
 const ok = (cond, label, extra = "") => {
@@ -173,6 +174,34 @@ console.log("7. Konsistensi aturan naskah");
   const earlyNarr = narrationForPage(page, "id", true);
   ok(earlyNarr.length > 0 && earlyNarr === narrationForPage(page, "id", true), "naskah deterministik");
   ok(estimateSpeechDuration(" ") >= 6, "naskah pendek tetap punya durasi aman");
+}
+
+/* ------------------------------------------------------------------ */
+console.log("8. Subtitle & audio hanya memuat halaman yang tampil");
+{
+  const book = generateBook(SRC, opts({ level: "SD kelas 4-6" }));
+  book.pages[1].hidden = true;
+  const srt = bookSrt(book);
+  const hiddenNarr = book.pages[1].narration.slice(0, 24);
+  ok(!srt.includes(hiddenNarr), "halaman tersembunyi tidak muncul di subtitle");
+  const shownDur = book.pages.filter((p) => !p.hidden).reduce((n, p) => n + p.durationSec, 0);
+  const lastCue = srt.trim().split(/\n\n/).pop().split("\n")[1].split(" --> ")[1];
+  const [h, m, sec] = lastCue.replace(",", ".").split(":");
+  const end = Number(h) * 3600 + Number(m) * 60 + Number(sec);
+  ok(Math.abs(end - shownDur) < 2, `cue terakhir ${end.toFixed(1)}s ≈ durasi halaman tampil ${shownDur}s`);
+}
+
+/* ------------------------------------------------------------------ */
+console.log("9. Daftar isi memuat semua bab");
+for (const n of [3, 7, 9, 15]) {
+  const src = Array.from(
+    { length: n },
+    (_, i) => `Bab ${i + 1} Membahas Topik ${i + 1}\nKalimat penjelas tentang topik nomor ${i + 1} yang penting untuk dipahami siswa.`
+  ).join("\n");
+  const b = generateBook(src, opts({ level: "SMP" }));
+  const toc = b.pages.filter((p) => p.kind === "daftar-isi");
+  const listed = toc.reduce((k, p) => k + p.points.length, 0);
+  ok(listed === n, `${n} bab tercantum semua (${toc.length} halaman daftar isi)`);
 }
 
 console.log(failed ? `\n${failed} GAGAL` : "\nsemua lulus");

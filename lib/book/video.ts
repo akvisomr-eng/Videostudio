@@ -19,7 +19,7 @@
  */
 
 import type { Book } from "./types";
-import { bookDuration } from "./types";
+import { visibleDuration, visiblePages } from "./types";
 
 /* ------------------------------ subtitle ------------------------------ */
 
@@ -41,7 +41,9 @@ function stamp(sec: number, sep: "," | "."): string {
 export function bookSrt(book: Book): string {
   const cues: { start: number; end: number; text: string }[] = [];
   let t = 0;
-  for (const p of book.pages) {
+  // hanya halaman yang tampil: subtitle harus sejajar dengan video/pembaca,
+  // bukan dengan halaman yang disembunyikan editor.
+  for (const p of visiblePages(book)) {
     const dur = Math.max(1, p.durationSec || 1);
     const parts = (p.narration || "")
       .split(/(?<=[.!?])\s+/)
@@ -81,15 +83,17 @@ export async function narrationAudioBlob(
   fetchPage: (index: number) => Promise<AudioBuffer | null>,
   onProgress?: (p: number) => void
 ): Promise<Blob> {
+  const pages = visiblePages(book);
   const buffers: (AudioBuffer | null)[] = [];
-  for (let i = 0; i < book.pages.length; i++) {
-    buffers.push(await fetchPage(i).catch(() => null));
-    onProgress?.((i + 1) / book.pages.length);
+  for (let i = 0; i < pages.length; i++) {
+    // `i` adalah indeks halaman tampil; pemanggil memakai urutan yang sama
+    buffers.push(await fetchPage(book.pages.indexOf(pages[i])).catch(() => null));
+    onProgress?.((i + 1) / pages.length);
   }
   const usable = buffers.filter(Boolean) as AudioBuffer[];
   if (!usable.length) throw new Error("Tidak ada audio narasi yang bisa digabung.");
   const sampleRate = usable[0].sampleRate;
-  const totalSec = bookDuration(book) + 1;
+  const totalSec = visibleDuration(book) + 1;
   const ctx = new OfflineAudioContext(1, Math.ceil(totalSec * sampleRate), sampleRate);
   let at = 0;
   buffers.forEach((buf, i) => {
@@ -99,7 +103,7 @@ export async function narrationAudioBlob(
       src.connect(ctx.destination);
       src.start(at);
     }
-    at += Math.max(0.5, book.pages[i].durationSec || 1);
+    at += Math.max(0.5, pages[i].durationSec || 1);
   });
   const rendered = await ctx.startRendering();
   return encodeWav(rendered);

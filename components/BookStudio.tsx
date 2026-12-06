@@ -154,8 +154,19 @@ export function BookStudio({ initial, onExit }: { initial: Book; onExit: () => v
         index
       ),
     };
+    // Halaman baru langsung diberi naskah dari isi halaman supaya tidak masuk
+    // daftar "bisu" dan sudah punya durasi yang cukup saat diputar.
+    const narration = narrationForPage(draft, book.language, isEarlyLevel(book.level));
+    const durationSec = Math.max(12, Math.ceil(estimateSpeechDuration(narration, book.language) + 1.4));
     const pages = [...book.pages.slice(0, index), draft, ...book.pages.slice(index)];
-    snapshot(composeBook({ ...book, pages }));
+    snapshot(
+      composeBook({
+        ...book,
+        pages: pages.map((p) =>
+          p.id === draft.id ? { ...p, narration, durationSec, slide: composeSlide({ ...p, narration, durationSec }, index) } : p
+        ),
+      })
+    );
     setSelected(index);
   }
 

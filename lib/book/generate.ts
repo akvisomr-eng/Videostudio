@@ -520,20 +520,23 @@ export function generateBook(text: string, opts: BookOptions): Book {
     });
   }
 
-  // sisa bab yang tidak muat di halaman pertama daftar isi
+  // Sisa bab yang tidak muat di halaman pertama daftar isi.
+  // Dulu hanya SATU halaman lanjutan yang dibuat, sehingga buku dengan lebih
+  // dari 8 bab kehilangan daftar isi untuk bab-bab terakhir. Sekarang diulang
+  // sampai semua bab tercantum.
   if (opts.toc !== false && chapters.length > MAX_POINTS) {
-    const rest = chapters.slice(MAX_POINTS);
-    push({
-      kind: "daftar-isi",
-      title: `${L.toc}${lang === "id" ? " (lanjutan)" : " (continued)"}`,
-      body: [],
-      points: tocPoints(rest.slice(0, MAX_POINTS), lang),
-      narration: normalizeForSpeech(
-        L.tocLeadMore(plannedTotal, chapters.length, Math.min(rest.length, MAX_POINTS)),
-        lang
-      ),
-      durationSec: 8,
-    });
+    for (let start = MAX_POINTS; start < chapters.length; start += MAX_POINTS) {
+      const rest = chapters.slice(start, start + MAX_POINTS);
+      const contNo = Math.floor(start / MAX_POINTS) + 1;
+      push({
+        kind: "daftar-isi",
+        title: `${L.toc}${lang === "id" ? ` (lanjutan ${contNo - 1})` : ` (continued ${contNo - 1})`}`,
+        body: [],
+        points: tocPoints(rest, lang),
+        narration: normalizeForSpeech(L.tocLeadMore(plannedTotal, chapters.length, rest.length), lang),
+        durationSec: 8,
+      });
+    }
   }
 
   // ---------- bab (materi + latihan) ----------
