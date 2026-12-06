@@ -141,6 +141,10 @@ export const BOOK_KIND_LABEL: Record<BookPageKind, string> = {
 };
 
 /** Total durasi video seluruh halaman (detik). */
+/**
+ * @deprecated termasuk halaman yang disembunyikan — pakai `visibleDuration`.
+ * Dipertahankan agar impor lama tidak rusak.
+ */
 export function bookDuration(book: Book): number {
   return book.pages.reduce((sum, p) => sum + (p.durationSec || 0), 0);
 }

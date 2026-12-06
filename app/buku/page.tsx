@@ -17,7 +17,7 @@ import { BookReader } from "@/components/BookReader";
 import { BookStudio } from "@/components/BookStudio";
 import { Progress, Spinner, useToast } from "@/components/ui";
 import { generateBook, isEarlyLevel } from "@/lib/book/generate";
-import { bookDuration, bookChapters, type Book } from "@/lib/book/types";
+import { visibleDuration, bookChapters, type Book } from "@/lib/book/types";
 import { listShelf, loadBookById, readActiveBook, saveActiveBook, type ShelfEntry } from "@/lib/book/store";
 import { extractFromFile, guessKind } from "@/lib/ingest";
 import { AVATAR_PRESETS } from "@/lib/avatar";
@@ -163,7 +163,7 @@ function BukuInner() {
         setShelf(listShelf());
         setBusy(null);
         setProgress(0);
-        push(`Buku dibuat: ${b.pages.length} halaman, ${Math.round(bookDuration(b) / 60)} menit video.`, "ok");
+        push(`Buku dibuat: ${b.pages.length} halaman, ${Math.round(visibleDuration(b) / 60)} menit video.`, "ok");
       }, 120);
     } catch (e: any) {
       setBusy(null);
@@ -182,8 +182,8 @@ function BukuInner() {
           <div className="min-w-0">
             <h1 className="truncate text-sm font-semibold text-white">{book.title}</h1>
             <p className="text-[11px] text-slate-500">
-              {book.pages.filter((p) => !p.hidden).length} halaman · {Math.floor(bookDuration(book) / 60)}m{" "}
-              {Math.round(bookDuration(book) % 60)}d video · {book.avatar?.name}
+              {book.pages.filter((p) => !p.hidden).length} halaman · {Math.floor(visibleDuration(book) / 60)}m{" "}
+              {Math.round(visibleDuration(book) % 60)}d video · {book.avatar?.name}
               {book.settings?.organization ? ` · ${book.settings.organization}` : ""}
             </p>
           </div>
