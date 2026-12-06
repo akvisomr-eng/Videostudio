@@ -169,6 +169,12 @@ pemutar buku, PNG paket ajar, dan rekaman video menampilkan gerak yang sama.
 Tidak ada model AI berbayar dan tidak ada berkas video tambahan, jadi buku tetap
 ringan dan bisa dipakai sekolah dengan koneksi terbatas.
 
+**Aktivitas siswa otomatis.** Setiap halaman yang punya titik sentuh langsung
+mendapat latihan “temukan bagian” di pembaca buku: sistem menyebut satu nama
+(misalnya “Sentuh apel”), siswa menyentuh area yang benar, dan progresnya
+tercatat (0/3, 1/3, …). Untuk TK/PAUD instruksinya juga diucapkan. Guru tidak
+perlu menyiapkan apa pun lagi — cukup menandai bagian pada gambar.
+
 Agen **Interaktif** ikut memeriksa hasilnya: titik sentuh tanpa gambar
 dibersihkan, dan waktu animasi yang kosong atau melewati durasi halaman diisi
 ulang otomatis (bisa juga diterapkan manual dari panel Agen).

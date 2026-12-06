@@ -132,7 +132,7 @@ const FAQ = [
   },
   {
     q: "Bagaimana cara membuat gambar buku yang beranimasi saat disentuh?",
-    a: "Di Studio buku, pilih halaman → tab Sentuh. Klik area gambar (misalnya apel), lalu tulis prompt seperti “apel memantul pelan” atau pilih template animasi. Animasi dihitung dari gambar diam sehingga ringan, deterministik, dan ikut terekam di video. Isi “kalimat saat disentuh” bila ingin suara ikut berbunyi.",
+    a: "Di Studio buku, pilih halaman → tab Sentuh. Klik area gambar (misalnya apel), lalu tulis prompt seperti “apel memantul pelan” atau pilih template animasi. Animasi dihitung dari gambar diam sehingga ringan, deterministik, dan ikut terekam di video. Isi “kalimat saat disentuh” bila ingin suara ikut berbunyi. Halaman itu otomatis mendapat latihan “temukan bagian” di pembaca buku: siswa diminta menyentuh bagian yang disebutkan, lengkap dengan progres dan suara untuk TK/PAUD.",
   },
   {
     q: "Kenapa durasi slide tidak bisa saya pendekkan sesuka hati?",

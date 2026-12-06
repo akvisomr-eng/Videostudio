@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { SlideCanvas } from "@/components/SlideCanvas";
 import { BookPageView } from "@/components/BookPageView";
+import { HotspotActivity } from "@/components/HotspotActivity";
 import { autoplay } from "@/lib/autorun";
 import { preloadBookImages } from "@/lib/book/compose";
 import { preloadPixarAvatar } from "@/lib/pixar";
@@ -23,6 +24,7 @@ import { neuralStatus } from "@/lib/ttsNeural";
 import { Narrator } from "@/lib/speech";
 import { recordPresentation } from "@/lib/export";
 import { bookToDeck, BOOK_KIND_LABEL, type Book } from "@/lib/book/types";
+import { isEarlyLevel } from "@/lib/book/narrate";
 import { useToast } from "@/components/ui";
 import type { DeckSettings } from "@/lib/types";
 
@@ -418,6 +420,20 @@ export function BookReader({
           >
             <BookPageView book={book} page={page} pageNo={index + 1} total={total} />
           </div>
+          {/* latihan singkat dari titik sentuh halaman (bila ada) */}
+          {page.image?.url && page.hotspots?.length ? (
+            <div className="border-t border-white/10 bg-ink-900/40 p-2">
+              <HotspotActivity
+                pageId={page.id}
+                url={page.image.url}
+                caption={page.image.caption}
+                hotspots={page.hotspots}
+                accent={book.theme.accent || "#12cf90"}
+                lang={book.language}
+                early={isEarlyLevel(book.level)}
+              />
+            </div>
+          ) : null}
         </div>
 
         <div className="flex flex-col gap-2 rounded-2xl border border-white/10 bg-ink-950/60 p-2">
