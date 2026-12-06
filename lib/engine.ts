@@ -116,7 +116,10 @@ export function splitSections(text: string): Section[] {
 
   // Jika tidak ada struktur heading sama sekali, potong per kumpulan kalimat
   const meaningful = sections.filter((s) => s.body.length > 80 || s.heading);
-  if (meaningful.length <= 1) {
+  // Pecah ulang per paragraf HANYA bila dokumen sama sekali tanpa heading.
+  // Dulu dokumen dengan satu heading ikut dipecah ulang, sehingga judulnya
+  // hilang dan bab tampil tanpa nama.
+  if (meaningful.length <= 1 && !meaningful.some((s) => s.heading)) {
     const paras = paragraphs(text);
     const chunks: Section[] = [];
     let current: string[] = [];

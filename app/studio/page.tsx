@@ -6,6 +6,7 @@ import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import {
   ArrowLeft,
   ArrowRight,
+  BookOpen,
   Bot,
   Captions,
   CheckCircle2,
@@ -1133,6 +1134,13 @@ function StudioInner() {
             </span>
           ) : null}
           {isDemo && <span className="chip shrink-0 border-amber-400/30 bg-amber-400/10 text-amber-200">Demo</span>}
+          <Link
+            href="/buku?from=studio"
+            className="btn-ghost shrink-0 !px-3 !py-2 text-xs"
+            title="Susun deck ini menjadi buku pelajaran video (halaman + video per halaman)"
+          >
+            <BookOpen size={14} /> <span className="hidden sm:inline">Buku</span>
+          </Link>
           <button
             onClick={() => setAgentsOpen(true)}
             className="btn-ghost shrink-0 !px-3 !py-2 text-xs"

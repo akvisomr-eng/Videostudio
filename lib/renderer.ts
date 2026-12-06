@@ -326,7 +326,11 @@ export class SlideRenderer {
     const items = (s.bullets || []).slice(0, 5);
     const startY = Math.min(y + 44, 520);
     const gap = 14;
-    const avail = VH - startY - 176;
+    // caption narasi digambar di bawah (tinggi ~2 baris + padding); tanpa
+    // cadangan ini kartu terakhir tertutup caption — dulu terjadi pada halaman
+    // buku/agenda yang caption-nya aktif.
+    const capReserve = o.settings?.captions && o.narration ? 104 : 0;
+    const avail = VH - startY - 176 - capReserve;
     const cardH = Math.min(104, Math.max(64, (avail - gap * (items.length - 1)) / Math.max(1, items.length)));
 
     items.forEach((b, i) => {

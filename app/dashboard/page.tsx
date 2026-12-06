@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import {
   ArrowRight,
   BookOpen,
+  Library,
   Clapperboard,
   Clock,
   FileText,
@@ -111,6 +112,9 @@ export default function DashboardPage() {
               <Sparkles size={12} className="text-brand-300" />
               {profile?.credits ?? 0} kredit
             </span>
+            <Link href="/buku" className="btn-ghost !px-2.5 !py-2 text-xs">
+              <Library size={14} /> <span className="hidden sm:inline">Buku</span>
+            </Link>
             <Link href="/panduan" className="btn-ghost !px-2.5 !py-2 text-xs">
               <BookOpen size={14} /> <span className="hidden sm:inline">Panduan</span>
             </Link>

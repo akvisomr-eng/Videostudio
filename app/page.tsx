@@ -108,6 +108,7 @@ export default function LandingPage() {
           <a href="#fitur" className="transition hover:text-white">Fitur</a>
           <a href="#alur" className="transition hover:text-white">Cara Kerja</a>
           <a href="#avatar" className="transition hover:text-white">Avatar 3D</a>
+          <Link href="/buku" className="transition hover:text-white">Buku Pelajaran</Link>
           <Link href="/panduan" className="transition hover:text-white">Panduan</Link>
         </nav>
         <div className="flex items-center gap-2">

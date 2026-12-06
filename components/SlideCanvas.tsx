@@ -22,6 +22,7 @@ export function SlideCanvas({
   className,
   narration,
   watermark,
+  avatarReady,
 }: {
   slide: Slide;
   theme: Theme;
@@ -37,6 +38,12 @@ export function SlideCanvas({
   className?: string;
   narration?: string;
   watermark?: boolean;
+  /**
+   * Naikkan nilainya setelah gambar avatar selesai di-preload. Tanpa ini,
+   * canvas bisa menangkap frame pertama sebelum potret termuat dan menampilkan
+   * avatar ilustrasi cadangan (terlihat seperti "avatar salah").
+   */
+  avatarReady?: number;
 }) {
   const ref = useRef<HTMLCanvasElement | null>(null);
   const raf = useRef(0);
@@ -96,7 +103,7 @@ export function SlideCanvas({
 
     raf.current = requestAnimationFrame(drawFrame);
     return () => cancelAnimationFrame(raf.current);
-  }, [slide, theme, avatar, index, total, projectTitle, progress, talking, captions, width, narration, watermark]);
+  }, [slide, theme, avatar, index, total, projectTitle, progress, talking, captions, width, narration, watermark, avatarReady]);
 
   return <canvas ref={ref} className={className} />;
 }

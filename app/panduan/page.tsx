@@ -81,6 +81,18 @@ const STEPS = [
   },
   {
     n: "06",
+    icon: BookOpen,
+    title: "Jadikan buku pelajaran",
+    body:
+      "Tombol “Buku” di Studio (atau /buku) mengubah materi menjadi buku: sampul, daftar isi, materi per bab, latihan tiap bab, " +
+      "ringkasan, dan penutup. Setiap halaman punya video pembelajaran sendiri — slide 16:9 dengan narasi yang diucapkan sang narator.",
+    tips: [
+      "Balik halaman dengan panah, tombol ← / →, atau pemilih halaman. “Lanjut otomatis” membalik halaman begitu videonya selesai.",
+      "Video tiap halaman bisa diunduh sebagai PNG, atau seluruh buku direkam menjadi satu video.",
+    ],
+  },
+  {
+    n: "07",
     icon: Film,
     title: "Rekam & bagikan",
     body: "Rekam video langsung di browser, unduh PDF/PowerPoint/gambar, ekspor script narasi, atau buat tautan publik untuk diputar kapan saja.",
@@ -147,7 +159,7 @@ export default function PanduanPage() {
             <Sparkles size={12} /> Panduan singkat
           </p>
           <h1 className="font-display text-3xl font-extrabold tracking-tight text-white sm:text-4xl">
-            Dari dokumen ke presentasi video dalam 5 langkah
+            Dari dokumen ke presentasi video dalam 7 langkah
           </h1>
           <p className="mt-3 text-sm leading-relaxed text-slate-400">
             Panduan ini disusun untuk tim LSI Enterprise. Tidak perlu pelatihan khusus: setiap langkah punya

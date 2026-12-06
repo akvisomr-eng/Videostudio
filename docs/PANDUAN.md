@@ -65,6 +65,31 @@ Baris dengan format `nilai | label` otomatis menjadi kartu KPI pada layout Stati
 | Script narasi | `.txt` |
 | Tautan publik | `/s/<token>`, dengan statistik tayangan |
 
+## 6. Buku pelajaran video
+
+Tombol **Buku** di Studio (atau menu **Buku Pelajaran** di beranda) mengubah materi
+menjadi buku yang bisa dibalik halaman per halaman.
+
+| Bagian | Isi |
+| --- | --- |
+| Masukan | tempel teks, tarik PDF/DOCX/TXT/MD, atau ambil materi deck Studio |
+| Pengaturan | judul, mata pelajaran, jenjang, narator (avatar), tema |
+| Struktur | sampul → daftar isi → materi per bab → latihan per bab → ringkasan → penutup |
+| Tiap halaman | teks yang bisa dipilih/dicetak + video 16:9 dengan narasi sang narator |
+
+Aturan pembentukan halaman (deterministik, tanpa model AI berbayar):
+
+- satu bagian dokumen = satu bab, dipecah maksimal `pagesPerChapter` halaman (±110 kata/halaman, maksimal 4 poin);
+- judul bab dibersihkan dari label "BAB 1"/"Chapter 1" lalu dirapikan hurufnya;
+- daftar isi maksimal 4 bab per halaman, sisanya jadi halaman "Daftar Isi (lanjutan)";
+- narasi halaman maksimal ±62 kata, dipotong di batas kalimat;
+- latihan berisi 3 soal "Apa itu <kata kunci>?" + 1 soal penerapan.
+
+Di pembaca buku: panah `←`/`→` atau tombol samping untuk membalik halaman, spasi untuk
+memutar/menjeda video halaman, **lanjut otomatis** membalik halaman begitu videonya
+selesai, dan **Rekam buku** merekam semua halaman menjadi satu video memakai mesin
+ekspor yang sama dengan Studio.
+
 ## Pintasan
 | Tombol | Fungsi |
 | --- | --- |
