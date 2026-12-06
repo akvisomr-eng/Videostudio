@@ -72,7 +72,7 @@ import {
 } from "@/lib/pixar";
 import { generateDeck } from "@/lib/engine";
 import { extractFromFile, extractUrl, guessKind, fileToDataUrl } from "@/lib/ingest";
-import { fullScript, slideNarration, speechDuration } from "@/lib/narasi";
+import { fullScript, slideNarration } from "@/lib/narasi";
 import { neededSlideSeconds } from "@/lib/playback";
 import {
   Narrator,
@@ -672,8 +672,7 @@ function StudioInner() {
     const slide = slides[index];
     if (!slide) return;
     const narration = narrationFor(slide, index);
-    const need = narration ? Math.ceil(speechDuration(narration) + 1.4) : (slide.duration_sec || 6);
-    patchSlide(index, { duration_sec: Math.max(6, need) });
+    patchSlide(index, { duration_sec: neededSlideSeconds(narration, 6) });
   }
 
   /** Naskah yang benar-benar diucapkan: catatan pembicara bila ada, jika tidak hasil generator. */
