@@ -46,6 +46,45 @@ const MAX_POINTS = 4;
 const MAX_BODY_WORDS = 120;
 const MAX_NARRATION_WORDS = 62;
 
+/**
+ * Jenjang yang belum bisa membaca teks panjang: TK/PAUD dan kelas awal SD.
+ * Buku untuk jenjang ini memakai halaman lebih ringkas (3 poin), narasi lebih
+ * pendek (±40 kata), dan latihan yang menunjuk benda nyata — bukan istilah
+ * abstrak.
+ */
+export function isEarlyLevel(level?: string): boolean {
+  const l = (level || "").toLowerCase();
+  if (!l) return false;
+  if (/\btk\b|paud|playgroup|prasekolah|preschool|kindergarten|tk\s*\/|\/\s*tk/.test(l)) return true;
+  if (/kelas\s*[123]\b|grade\s*[123]\b|tahun\s*[1-3]\b/.test(l) && /sd|sekolah dasar|elementary|primary/.test(l)) return true;
+  return /^sd\s*kelas\s*1\s*[–-]\s*3/.test(l);
+}
+
+/**
+ * Jenjang dalam bentuk yang enak diucapkan. `normalizeForSpeech` mengubah
+ * "–" jadi koma, sehingga "SD kelas 1–3" terbaca "SD kelas 1, 3" — salah.
+ * Di sini rentang diubah menjadi kata: "SD kelas 1 sampai 3", "TK atau PAUD".
+ */
+export function spokenLevel(level?: string): string | undefined {
+  if (!level) return undefined;
+  return level
+    .replace(/\s*[–—]\s*/g, " sampai ")
+    .replace(/\s*\/\s*/g, " atau ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** Batas satu halaman untuk jenjang tertentu. */
+export function pageLimits(level?: string) {
+  const early = isEarlyLevel(level);
+  return {
+    early,
+    maxPoints: early ? 3 : MAX_POINTS,
+    maxNarrationWords: early ? 42 : MAX_NARRATION_WORDS,
+    maxBodyWords: early ? 80 : MAX_BODY_WORDS,
+  };
+}
+
 const COPY = {
   id: {
     toc: "Daftar Isi",
@@ -62,7 +101,13 @@ const COPY = {
     closing: "Sampai Jumpa",
     closingLead: "Kita sudah menyelesaikan seluruh buku. Terima kasih sudah belajar bersama. Sampai jumpa di pelajaran berikutnya.",
     pageIntro: (title: string) => `Mari kita pelajari ${title}.`,
+    pageIntroEarly: (title: string) => `Ayo belajar ${title}!`,
     pageNext: "Selanjutnya, ",
+    coverLeadEarly: (t: string, l?: string) => `Halo teman-teman! Ini buku ${t}${l ? ` untuk ${l}` : ""}. Kita belajar sambil menonton, ya!`,
+    closingLeadEarly: "Kita sudah selesai belajar hari ini. Hebat sekali! Sampai jumpa lagi, ya.",
+    exerciseLeadEarly: (n: number) => `Ayo kita main tebak-tebakan. Ada ${n} pertanyaan seru untuk teman-teman.`,
+    exerciseHintEarly: "Jawab sambil menunjuk benda yang ada di rumahmu, ya.",
+    exerciseItemEarly: (i: number, q: string) => `Soal ${i}. ${q}`,
     coverLead: (t: string, l?: string) => `Selamat datang di buku pelajaran ${t}${l ? ` untuk ${l}` : ""}. Kita akan belajar langkah demi langkah.`,
   },
   en: {
@@ -80,7 +125,13 @@ const COPY = {
     closing: "See You",
     closingLead: "We have finished the whole book. Thank you for learning with me. See you in the next lesson.",
     pageIntro: (title: string) => `Let's learn about ${title}.`,
+    pageIntroEarly: (title: string) => `Let's learn ${title} together!`,
     pageNext: "Next, ",
+    coverLeadEarly: (t: string, l?: string) => `Hello friends! This is our book about ${t}${l ? ` for ${l}` : ""}. Let's learn by watching together!`,
+    closingLeadEarly: "We have finished learning today. Well done! See you next time.",
+    exerciseLeadEarly: (n: number) => `Let's play a guessing game. There are ${n} fun questions for you.`,
+    exerciseHintEarly: "Answer while pointing at something you can see at home.",
+    exerciseItemEarly: (i: number, q: string) => `Question ${i}. ${q}`,
     coverLead: (t: string, l?: string) => `Welcome to the ${t} textbook${l ? ` for ${l}` : ""}. We will learn it step by step.`,
   },
 };
@@ -104,7 +155,7 @@ const slug = (s: string) =>
     .slice(0, 28) || "halaman";
 
 /** Pecah satu bagian dokumen menjadi beberapa halaman materi. */
-function splitIntoPages(body: string, maxPages: number): string[] {
+function splitIntoPages(body: string, maxPages: number, maxWords = MAX_BODY_WORDS): string[] {
   const paras = paragraphs(body).filter((p) => p.trim().length > 30);
   if (!paras.length) return [body];
   // kelompokkan paragraf sampai kira-kira 110 kata per halaman
@@ -113,7 +164,7 @@ function splitIntoPages(body: string, maxPages: number): string[] {
   let words = 0;
   for (const p of paras) {
     const w = p.split(/\s+/).length;
-    if (words + w > MAX_BODY_WORDS && cur.length) {
+    if (words + w > maxWords && cur.length) {
       groups.push(cur.join("\n\n"));
       cur = [];
       words = 0;
@@ -127,7 +178,7 @@ function splitIntoPages(body: string, maxPages: number): string[] {
 }
 
 /** Ambil poin-poin penting: kalimat bermakna, utamakan yang punya angka/istilah. */
-function pointsFrom(body: string): BookPoint[] {
+function pointsFrom(body: string, maxPoints = MAX_POINTS): BookPoint[] {
   const sents = sentences(body).filter((s) => s.trim().length > 28);
   const scored = sents.map((s, i) => {
     let score = 1;
@@ -140,7 +191,7 @@ function pointsFrom(body: string): BookPoint[] {
 
   const picked: BookPoint[] = [];
   for (const { s } of scored) {
-    if (picked.length >= MAX_POINTS) break;
+    if (picked.length >= maxPoints) break;
     // hindari poin yang isinya mengulang poin sebelumnya
     if (picked.some((p) => p.text.slice(0, 32).toLowerCase() === s.slice(0, 32).toLowerCase())) continue;
     picked.push({ text: truncate(s, 150) });
@@ -193,7 +244,11 @@ function keyWordOf(sentence: string): string | undefined {
   return candidates[0] || midCap || clean.find((w) => w.length >= 5);
 }
 
-function questionsFrom(points: BookPoint[], title: string, lang: "id" | "en"): BookQuestion[] {
+function questionsFrom(points: BookPoint[], title: string, lang: "id" | "en", early = false): BookQuestion[] {
+  // Jenjang TK/PAUD: pertanyaan harus bisa dijawab dengan menunjuk/menyebut
+  // benda nyata. "Apa itu fotosintesis?" tidak masuk akal untuk usia 4 tahun,
+  // jadi dipakai pola "Sebutkan benda ..." + ajakan mengamati.
+  if (early) return earlyQuestions(points, title, lang);
   const out: BookQuestion[] = [];
   for (const p of points.slice(0, 3)) {
     const s = p.text;
@@ -233,6 +288,38 @@ function questionsFrom(points: BookPoint[], title: string, lang: "id" | "en"): B
   return out.slice(0, 4);
 }
 
+/** Soal jenjang TK/PAUD: singkat, konkret, bisa dijawab dengan mengamati. */
+function earlyQuestions(points: BookPoint[], title: string, lang: "id" | "en"): BookQuestion[] {
+  const topic = truncate(title, 40).toLowerCase();
+  const picks: BookQuestion[] = [];
+  for (const p of points.slice(0, 2)) {
+    const key = keyWordOf(p.text);
+    if (!key) continue;
+    picks.push({
+      question:
+        lang === "id"
+          ? `Coba sebutkan satu benda yang berhubungan dengan ${key.toLowerCase()}.`
+          : `Can you name one thing that has to do with ${key.toLowerCase()}?`,
+      hint: lang === "id" ? "Lihat sekelilingmu, lalu tunjuk bendanya." : "Look around you, then point at it.",
+    });
+  }
+  picks.push({
+    question:
+      lang === "id"
+        ? `Apa yang kamu lihat saat belajar tentang ${topic}?`
+        : `What did you see while learning about ${topic}?`,
+    hint: lang === "id" ? "Boleh dijawab dengan satu kata." : "One word is enough.",
+  });
+  picks.push({
+    question:
+      lang === "id"
+        ? `Ayo tirukan suara atau gerakan yang ada di video tadi!`
+        : `Let's copy a sound or movement from the video!`,
+    hint: lang === "id" ? "Lakukan bersama orang tua atau guru." : "Do it with a grown-up.",
+  });
+  return picks.slice(0, 3);
+}
+
 /** Potong di batas kalimat terdekat agar kalimat tidak terbelah di tengah. */
 function capWords(text: string, max: number): string {
   const words = text.split(/\s+/).filter(Boolean);
@@ -251,20 +338,29 @@ function narrationFor(page: {
   lang: "id" | "en";
   chapterNo?: number;
   questions?: BookQuestion[];
+  early?: boolean;
+  maxWords?: number;
 }): string {
   const L = COPY[page.lang];
+  const early = !!page.early;
+  const maxWords = page.maxWords ?? MAX_NARRATION_WORDS;
   if (page.kind === "sampul") return "";
   if (page.kind === "latihan") {
     const qs = page.questions || [];
-    const raw = [L.exerciseLead(qs.length), ...qs.map((q, i) => L.exerciseItem(i + 1, q.question)), L.exerciseHint].join(" ");
-    return normalizeForSpeech(capWords(raw, MAX_NARRATION_WORDS), page.lang);
+    const raw = [
+      early ? L.exerciseLeadEarly(qs.length) : L.exerciseLead(qs.length),
+      ...qs.map((q, i) => (early ? L.exerciseItemEarly(i + 1, q.question) : L.exerciseItem(i + 1, q.question))),
+      early ? L.exerciseHintEarly : L.exerciseHint,
+    ].join(" ");
+    return normalizeForSpeech(capWords(raw, maxWords), page.lang);
   }
   const parts: string[] = [];
-  parts.push(L.pageIntro(page.title.replace(/\.$/, "")));
+  const title = page.title.replace(/\.$/, "");
+  parts.push(early ? L.pageIntroEarly(title) : L.pageIntro(title));
   for (const p of page.points) parts.push(p.text.replace(/\s+/g, " ").trim());
   const text = parts.join(" ");
-  // jaga agar narasi tidak melebihi ±62 kata: potong di batas kalimat
-  return normalizeForSpeech(capWords(text, MAX_NARRATION_WORDS), page.lang);
+  // jaga agar narasi tidak melebihi batas kata: potong di batas kalimat
+  return normalizeForSpeech(capWords(text, maxWords), page.lang);
 }
 
 /** Buat slide 16:9 untuk satu halaman. */
@@ -304,7 +400,8 @@ function slideFor(page: Omit<BookPage, "slide">, index: number, total: number): 
 export function generateBook(text: string, opts: BookOptions): Book {
   const lang = opts.language || "id";
   const L = COPY[lang];
-  const maxPages = Math.max(1, opts.pagesPerChapter ?? 3);
+  const lim = pageLimits(opts.level);
+  const maxPages = Math.max(1, opts.pagesPerChapter ?? (lim.early ? 2 : 3));
   const clean = cleanText(text);
   // "BAB 1 ..." pada satu baris dengan isinya: tanpa ini judul raksasa seperti
   // "BAB 1 KONSEP DASAR 1 Subbab 1.1 menjelaskan ..." lolos jadi judul bab.
@@ -350,7 +447,12 @@ export function generateBook(text: string, opts: BookOptions): Book {
     subtitle: opts.subtitle || (lang === "id" ? "Buku Pelajaran Video" : "Video Textbook"),
     body: [],
     points: [],
-    narration: normalizeForSpeech(L.coverLead(docTitle, opts.level), lang),
+    narration: normalizeForSpeech(
+      lim.early
+        ? L.coverLeadEarly(docTitle, spokenLevel(opts.level))
+        : L.coverLead(docTitle, spokenLevel(opts.level)),
+      lang
+    ),
     durationSec: 8,
     source: opts.sourceName,
   });
@@ -365,7 +467,7 @@ export function generateBook(text: string, opts: BookOptions): Book {
   }));
   // hitung lebih dulu banyak halaman bab, supaya narasi daftar isi tidak
   // menyebut angka salah ("2 bab dan 1 halaman")
-  const chunkPlan = chapters.map((ch) => splitIntoPages(ch.body, maxPages));
+  const chunkPlan = chapters.map((ch) => splitIntoPages(ch.body, maxPages, lim.maxBodyWords));
   const chapterPages = chunkPlan.reduce(
     (n, chunks) => n + chunks.length + (opts.exercises !== false ? 1 : 0),
     0
@@ -412,13 +514,21 @@ export function generateBook(text: string, opts: BookOptions): Book {
     chunkPages.forEach((chunk, pi) => {
       const chapterName = `${L.chapter(ch.no)} — ${truncate(ch.heading, 48)}`;
       const pageTitle = pi === 0 ? truncate(ch.heading, 70) : `${truncate(ch.heading, 48)} (lanjutan ${pi})`;
-      const points = pointsFrom(chunk);
+      const points = pointsFrom(chunk, lim.maxPoints);
       const paras = paragraphs(chunk).slice(0, 2).map((p) => truncate(p.replace(/\s+/g, " ").trim(), 420));
       // subjudul hanya dipakai bila tidak mengulang poin pertama (dulu teks yang
       // sama muncul dua kali: sekali sebagai subjudul, sekali sebagai kartu poin)
       const lead = pi === 0 ? truncate(firstSentOf(chunk), 110) : undefined;
       const subtitle = lead && !points.some((p) => sameish(p.text, lead)) ? lead : undefined;
-      const narration = narrationFor({ kind: "materi", title: pageTitle, points, body: paras, lang });
+      const narration = narrationFor({
+        kind: "materi",
+        title: pageTitle,
+        points,
+        body: paras,
+        lang,
+        early: lim.early,
+        maxWords: lim.maxNarrationWords,
+      });
       push({
         kind: "materi",
         chapter: chapterName,
@@ -432,8 +542,8 @@ export function generateBook(text: string, opts: BookOptions): Book {
     });
 
     if (opts.exercises !== false) {
-      const all = chunkPages.flatMap((c) => pointsFrom(c));
-      const questions = questionsFrom(all, ch.heading, lang);
+      const all = chunkPages.flatMap((c) => pointsFrom(c, lim.maxPoints));
+      const questions = questionsFrom(all, ch.heading, lang, lim.early);
       const title = `${L.exercise(ch.no)}`;
       push({
         kind: "latihan",
@@ -442,17 +552,26 @@ export function generateBook(text: string, opts: BookOptions): Book {
         body: [],
         points: [],
         questions,
-        narration: narrationFor({ kind: "latihan", title, points: [], body: [], lang, questions }),
+        narration: narrationFor({
+          kind: "latihan",
+          title,
+          points: [],
+          body: [],
+          lang,
+          questions,
+          early: lim.early,
+          maxWords: lim.maxNarrationWords,
+        }),
         durationSec: Math.max(12, Math.ceil((questions.length * 4.2) + 6)),
       });
     }
   }
 
   // ---------- ringkasan ----------
-  const keyPoints = allPoints(pages).slice(0, MAX_POINTS);
+  const keyPoints = allPoints(pages).slice(0, lim.maxPoints);
   if (keyPoints.length) {
     const narration = normalizeForSpeech(
-      `${L.summaryLead} ${keyPoints.map((p) => p.text).join(" ")}`,
+      capWords(`${L.summaryLead} ${keyPoints.map((p) => p.text).join(" ")}`, lim.maxNarrationWords),
       lang
     );
     push({
@@ -472,7 +591,7 @@ export function generateBook(text: string, opts: BookOptions): Book {
     subtitle: docTitle,
     body: [],
     points: [],
-    narration: normalizeForSpeech(L.closingLead, lang),
+    narration: normalizeForSpeech(lim.early ? L.closingLeadEarly : L.closingLead, lang),
     durationSec: 7,
   });
 

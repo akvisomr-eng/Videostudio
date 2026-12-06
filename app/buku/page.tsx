@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 import { BookReader } from "@/components/BookReader";
 import { Progress, Spinner, useToast } from "@/components/ui";
-import { generateBook } from "@/lib/book/generate";
+import { generateBook, isEarlyLevel } from "@/lib/book/generate";
 import { bookDuration, bookChapters, type Book } from "@/lib/book/types";
 import { extractFromFile, guessKind } from "@/lib/ingest";
 import { AVATAR_PRESETS } from "@/lib/avatar";
@@ -27,7 +27,19 @@ const KEY = "vs_book_v1";
 
 const THEME: Theme = { preset: "aurora", accent: "#12cf90", background: "#0b1220", font: "Inter" };
 
-const LEVELS = ["SD kelas 1–3", "SD kelas 4–6", "SMP", "SMA", "Kuliah", "Umum"];
+/**
+ * Jenjang menentukan kepadatan halaman: TK/PAUD memakai halaman lebih ringkas
+ * (3 poin, narasi ±42 kata, soal konkret). Lihat `pageLimits()` di generator.
+ */
+const LEVELS = [
+  "TK/PAUD",
+  "SD kelas 1–3",
+  "SD kelas 4–6",
+  "SMP",
+  "SMA",
+  "Kuliah",
+  "Umum",
+];
 
 function BukuInner() {
   const params = useSearchParams();
@@ -38,9 +50,10 @@ function BukuInner() {
   const [pasted, setPasted] = useState("");
   const [title, setTitle] = useState("");
   const [subject, setSubject] = useState("");
-  const [level, setLevel] = useState(LEVELS[3]);
+  const [level, setLevel] = useState(LEVELS[1]);
   const [avatarId, setAvatarId] = useState("dosen");
   const [sourceName, setSourceName] = useState("");
+  const isEarly = isEarlyLevel(level);
   const fileRef = useRef<HTMLInputElement | null>(null);
 
   // muat buku terakhir / kerangka dari Studio
@@ -263,6 +276,13 @@ function BukuInner() {
                 </option>
               ))}
             </select>
+
+            {isEarly && (
+              <p className="mt-1.5 rounded-lg border border-emerald-400/20 bg-emerald-400/5 px-2.5 py-2 text-[11px] leading-relaxed text-emerald-200/90">
+                Jenjang {level}: halaman dibuat lebih ringkas — maksimal 3 poin, narasi ±40 kata,
+                dan soal yang bisa dijawab dengan menunjuk benda di sekitar anak.
+              </p>
+            )}
 
             <label className="mt-3 block text-[11px] font-semibold uppercase tracking-wide text-slate-400">
               Narator (video)

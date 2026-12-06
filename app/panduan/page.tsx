@@ -88,6 +88,7 @@ const STEPS = [
       "ringkasan, dan penutup. Setiap halaman punya video pembelajaran sendiri — slide 16:9 dengan narasi yang diucapkan sang narator.",
     tips: [
       "Balik halaman dengan panah, tombol ← / →, atau pemilih halaman. “Lanjut otomatis” membalik halaman begitu videonya selesai.",
+      "Pilih jenjang TK/PAUD untuk buku anak: halaman lebih ringkas, narasi ±40 kata, dan soal yang bisa dijawab dengan menunjuk benda di sekitar.",
       "Video tiap halaman bisa diunduh sebagai PNG, atau seluruh buku direkam menjadi satu video.",
     ],
   },

@@ -74,12 +74,16 @@ menjadi buku yang bisa dibalik halaman per halaman.
 | --- | --- |
 | Masukan | tempel teks, tarik PDF/DOCX/TXT/MD, atau ambil materi deck Studio |
 | Pengaturan | judul, mata pelajaran, jenjang, narator (avatar), tema |
+| Jenjang | TK/PAUD, SD kelas 1–3, SD kelas 4–6, SMP, SMA, Kuliah, Umum |
 | Struktur | sampul → daftar isi → materi per bab → latihan per bab → ringkasan → penutup |
 | Tiap halaman | teks yang bisa dipilih/dicetak + video 16:9 dengan narasi sang narator |
 
 Aturan pembentukan halaman (deterministik, tanpa model AI berbayar):
 
 - satu bagian dokumen = satu bab, dipecah maksimal `pagesPerChapter` halaman (±110 kata/halaman, maksimal 4 poin);
+- jenjang **TK/PAUD** dan **SD kelas 1–3** otomatis memakai halaman lebih ringkas: maksimal 3 poin,
+  narasi ±40 kata, sampul bergaya ajakan ("Halo teman-teman!"), dan soal latihan yang bisa dijawab
+  dengan menunjuk/menyebut benda di sekitar anak — bukan "Apa itu …?";
 - judul bab dibersihkan dari label "BAB 1"/"Chapter 1" lalu dirapikan hurufnya;
 - daftar isi maksimal 4 bab per halaman, sisanya jadi halaman "Daftar Isi (lanjutan)";
 - narasi halaman maksimal ±62 kata, dipotong di batas kalimat;
