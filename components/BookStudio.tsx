@@ -105,6 +105,22 @@ export function BookStudio({ initial, onExit }: { initial: Book; onExit: () => v
           merged = { ...merged, hotspotCues: undefined };
         }
       }
+      // Durasi berubah (mis. setelah narasi diperpanjang): waktu animasi ikut
+      // disesuaikan supaya tidak ada titik sentuh yang beranimasi setelah
+      // halaman berganti.
+      if ("durationSec" in patch && merged.hotspots?.length) {
+        const dur = Math.max(6, merged.durationSec || 8);
+        const cues = merged.hotspotCues || [];
+        if (cues.length !== merged.hotspots.length || cues.some((c) => !Number.isFinite(c) || c > dur - 0.4)) {
+          merged = {
+            ...merged,
+            hotspotCues: merged.hotspots.map((_, i) => {
+              const at = ((i + 1) / (merged.hotspots!.length + 1)) * Math.max(1, dur - 2);
+              return Math.round(at * 10) / 10;
+            }),
+          };
+        }
+      }
       const narrationEdited = "narration" in patch;
 
       if (contentChanged && !narrationEdited) {

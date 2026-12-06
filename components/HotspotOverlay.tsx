@@ -74,7 +74,9 @@ export function HotspotOverlay({
   const frame = active ? hotspotFrame(active.effect, performance.now() - live!.at, active.ms || DEFAULT_HOTSPOT_MS) : null;
 
   return (
-    <div className={clsx("absolute inset-0", className)}>
+    // pembungkus tidak menangkap klik (tombol putar/jeda tetap bisa ditekan),
+    // hanya tombol titik sentuh yang aktif
+    <div className={clsx("pointer-events-none absolute inset-0", className)}>
       {active && frame && (
         // potongan gambar yang beranimasi, dipotong bulat di area titik sentuh
         <div
@@ -109,7 +111,7 @@ export function HotspotOverlay({
           aria-label={`Sentuh ${h.label}`}
           title={h.label}
           className={clsx(
-            "absolute -translate-x-1/2 -translate-y-1/2 rounded-full border-2 transition",
+            "pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2 rounded-full border-2 transition",
             live?.index === i ? "border-white/80" : "border-white/20 hover:border-white/60"
           )}
           style={{

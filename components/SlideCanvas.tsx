@@ -87,7 +87,12 @@ export function SlideCanvas({
         energy: 0.6,
       };
       // halaman buku: gambar bergerak sendiri di kartu pratinjau
-      const drawn = slide.bookMotion ? animatedSlide(slide, slide.bookMotion, progress, t, index ?? 0) : slide;
+      // `t` = detik sejak halaman ini tampil, jadi animasi titik sentuh
+      // berjalan pada detik yang dipilih guru di halaman tersebut.
+      const drawn =
+        slide.bookMotion || slide.hotspots?.length
+          ? animatedSlide(slide, slide.bookMotion, progress, t, index ?? 0)
+          : slide;
       r.drawSlide(
         ctx,
         drawn,
