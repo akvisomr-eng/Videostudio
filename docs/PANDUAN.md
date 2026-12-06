@@ -352,3 +352,14 @@ node /tmp/check-agents.mjs
 Skrip itu memverifikasi tidak ada tumpang tindih bidang, tidak ada siklus ketergantungan,
 urutan eksekusi benar, durasi slide tidak memotong narasi, dan pembatalan benar-benar
 menghentikan agen berikutnya.
+
+### Status generator avatar (diagnosis cepat)
+Buka `https://<project>.supabase.co/functions/v1/avatar-studio` dengan header
+`apikey: <anon key>`. Balasannya menyebut `ready`, `providers`, dan `hint`:
+
+- `ready: false` → secret `GEMINI_API_KEY` belum ada (foto masih diproses lokal).
+- `ready: true` tetapi pembuatan gagal → pesan error sudah diterjemahkan menjadi
+  langkah: kunci tidak valid, API belum aktif, atau kuota habis.
+
+Fungsi versi terbaru mencoba beberapa nama model gambar Gemini secara berurutan
+dan berhenti lebih awal saat masalahnya ada di kunci/kuota (tidak membuang waktu).
