@@ -182,6 +182,26 @@ console.log("7. Konsistensi aturan naskah");
   ok(estimateSpeechDuration(" ") >= 6, "naskah pendek tetap punya durasi aman");
 }
 
+{
+  // poin panjang: perbaikan harus memecah di batas kalimat, tidak memotong kata
+  const book = generateBook(SRC, opts({ level: "SMP" }));
+  const page = book.pages.find((p) => p.kind === "materi");
+  page.points = [
+    {
+      text: "Air di permukaan bumi menerima panas dari matahari sepanjang hari sehingga berubah menjadi uap air. Uap itu naik ke atmosfer lalu mendingin. Akhirnya terbentuk awan di langit yang bergerak mengikuti angin.",
+    },
+  ];
+  page.narration = page.points[0].text;
+  const res = runBookAgents(book);
+  const fix = res.findings.find((f) => f.fix && /Pecah .*poin panjang/.test(f.fixLabel || ""));
+  ok(!!fix, "poin panjang punya perbaikan pecah-kalimat");
+  if (fix) {
+    const fixed = fix.fix(res.book).pages.find((p) => p.id === page.id);
+    ok(fixed.points.length >= 2 && fixed.points.every((pt) => words(pt.text) <= 26), "poin panjang terpecah, tiap kartu ≤ 26 kata");
+    ok(fixed.narration.includes("mengikuti angin"), "semua kalimat tetap ada di naskah (tidak ada yang hilang)");
+  }
+}
+
 /* ------------------------------------------------------------------ */
 console.log("8. Subtitle & audio hanya memuat halaman yang tampil");
 {

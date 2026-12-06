@@ -437,15 +437,37 @@ export function penjagaBuku(
         ...(canSplit(p) ? { fixLabel: `Pecah halaman ${no}`, fix: splitFix(p) } : {}),
       });
     }
-    // poin yang terpotong di kartu (renderer hanya memuat beberapa baris)
-    const longPoints = p.points.filter((pt) => wordCount(pt.text) > 26).length;
-    if (longPoints) {
+    // Poin yang terpotong di kartu: renderer hanya memuat 3 baris per kartu,
+    // jadi poin >26 kata akan berakhir dengan "…" di video.
+    const long = p.points.filter((pt) => wordCount(pt.text) > 26);
+    if (long.length) {
+      const hasSentenceBreak = long.some((pt) => (pt.text.match(/[.!?](\s|$)/g) || []).length > 1);
       out.push({
         agent: "penjaga-buku",
         severity: "peringatan",
         pageId: p.id,
         pageNo: no,
-        message: `Halaman ${no}: ${longPoints} poin lebih dari 26 kata — berisiko terpotong di kartu video.`,
+        message: `Halaman ${no}: ${long.length} poin lebih dari 26 kata — berisiko terpotong di kartu video.`,
+        ...(hasSentenceBreak
+          ? {
+              fixLabel: `Pecah ${long.length} poin panjang di batas kalimat`,
+              fix: (b: Book) => ({
+                ...b,
+                pages: b.pages.map((x) => {
+                  if (x.id !== p.id) return x;
+                  const points = x.points.flatMap((pt) => {
+                    if (wordCount(pt.text) <= 26) return [pt];
+                    // pecah per kalimat; potongan tetap utuh, hanya dipisah kartu
+                    const parts = pt.text.split(/(?<=[.!?])\s+/).map((t) => t.trim()).filter(Boolean);
+                    return parts.length > 1 ? parts.map((t) => ({ ...pt, text: t })) : [pt];
+                  });
+                  const narration = narrationForPage({ ...x, points }, b.language, EARLY(b.level));
+                  const durationSec = Math.max(x.durationSec || 0, neededSlideSeconds(narration, 6));
+                  return { ...x, points, narration, durationSec };
+                }),
+              }),
+            }
+          : {}),
       });
     }
     if (p.kind === "latihan" && !(p.questions || []).length) {
