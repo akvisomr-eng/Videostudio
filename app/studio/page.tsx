@@ -185,6 +185,7 @@ function StudioInner() {
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
   const [testingVoice, setTestingVoice] = useState(false);
   const [neuralReady, setNeuralReady] = useState<boolean | null>(null);
+  const [lipRate, setLipRate] = useState(1);
   const [lipText, setLipText] = useState("");
   const [lipStart, setLipStart] = useState(0);
   // generator avatar dari foto
@@ -1005,6 +1006,8 @@ function StudioInner() {
       setTalking(true);
       toast.push(`Suara: ${nv.name} — ${nv.tone}`, "ok");
       n.speak(sample, {
+        onSpeak: (info) => setLipRate(info.rate || 1),
+        onProgress: (sec) => setLipStart(performance.now() / 1000 - sec),
         onMeta: (m) => {
           if (m.provider === "google") {
             // Google Indonesia hanya punya suara wanita — jangan diamkan
@@ -1418,7 +1421,7 @@ function StudioInner() {
                         accent={theme.accent}
                         words={lipText || undefined}
                         wordStart={lipStart}
-                        rate={settings.voiceRate ?? 1}
+                        rate={lipRate || settings.voiceRate || 1}
                       />
                     ) : (
                       <AvatarAny

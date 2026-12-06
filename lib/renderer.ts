@@ -931,7 +931,7 @@ export class SlideRenderer {
           speak: speakLevel,
           words: (st as any).words,
           wordStart: (st as any).wordStart,
-          rate: (st as any).rate,
+          rate: (st as any).lipRate ?? (st as any).rate,
           openImage: openImg && (openImg as HTMLImageElement).complete ? (openImg as HTMLImageElement) : null,
           accent: o.theme.accent,
           background: pixar?.bg,

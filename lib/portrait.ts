@@ -183,6 +183,9 @@ export function drawPortrait(ctx: CanvasRenderingContext2D, o: PortraitDrawOptio
   const pivotY = y + size * 0.92;
   ctx.translate(x + size / 2, pivotY);
   ctx.rotate((frame.tilt * Math.PI) / 180);
+  // napas: skala sangat kecil dari dada (1.000-1.006) — cukup terasa, tak terlihat aneh
+  const br = 1 + ((frame.breathe ?? 0.5) - 0.5) * 0.012;
+  ctx.scale(br, br);
   ctx.translate(-(x + size / 2), -pivotY);
   ctx.drawImage(img, dx, dy, dw, dh);
 
@@ -197,14 +200,14 @@ export function drawPortrait(ctx: CanvasRenderingContext2D, o: PortraitDrawOptio
   if (frame.blink > 0.02) {
     patchBlink(ctx, img, lm, frame.blink, colors.skin);
   }
-  if (frame.speak > 0.02) {
+  if (frame.speak > 0.02 || (frame.jaw ?? 0) > 0.03) {
     if (openImg) {
       // mouth-swap: pakai render mulut terbuka asli (paling natural)
       drawMouthSwap(ctx, {
         base: img,
         open: openImg,
         landmarks: lm,
-        amount: frame.speak,
+        amount: Math.max(frame.speak, (frame.jaw ?? 0) * 0.85),
         srcW: iw,
         srcH: ih,
         dx,

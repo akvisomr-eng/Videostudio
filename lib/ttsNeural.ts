@@ -19,6 +19,7 @@
  */
 
 import { SUPABASE_URL } from "./supabase/client";
+import { calibrateRate } from "./viseme";
 
 export type NeuralVoice = {
   id: string;
@@ -134,6 +135,13 @@ export type NeuralCallbacks = {
   onError?: (e: Error) => void;
   /** info teknis: provider & suara yang benar-benar dipakai server */
   onMeta?: (m: { provider: string; voice: string }) => void;
+  /**
+   * Frasa mulai benar-benar berbunyi, beserta durasi audio aslinya (detik)
+   * dan `rate` yang sudah dikalibrasi agar bibir pas dengan suara.
+   */
+  onSpeak?: (info: { text: string; duration: number; rate: number; index: number }) => void;
+  /** Detik berjalan di dalam audio frasa saat ini (dipanggil tiap frame). */
+  onProgress?: (seconds: number) => void;
 };
 
 /**
@@ -219,7 +227,13 @@ export class NeuralNarrator {
       }
 
       cbs.onChunk?.(chunks[i], i, total);
-      const ok = await this.play(current.url);
+
+      // durasi asli audio -> kalibrasi bibir supaya tepat sampai kalimat habis
+      const dur = await audioDuration(current.url);
+      const rate = dur > 0.15 ? calibrateRate(chunks[i], dur, this.opts.rate) : this.opts.rate;
+      cbs.onSpeak?.({ text: chunks[i], duration: dur, rate, index: i });
+
+      const ok = await this.play(current.url, cbs);
       if (!ok || this.cancelled) break;
       i += 1;
     }
@@ -238,22 +252,40 @@ export class NeuralNarrator {
     await this.speakChunks(chunks.length ? chunks : [text], cbs);
   }
 
-  private play(url: string): Promise<boolean> {
+  private play(url: string, cbs: NeuralCallbacks = {}): Promise<boolean> {
     return new Promise((resolve) => {
       const el = new Audio(url);
       el.preload = "auto";
       el.playbackRate = 1; // kecepatan sudah diatur di server
       this.audio = el;
+
       let done = false;
+      let raf = 0;
+      const stopProgress = () => {
+        if (raf) cancelAnimationFrame(raf);
+        raf = 0;
+      };
+      // progres audio dipakai untuk sinkronisasi bibir per frame
+      const tick = () => {
+        if (done) return;
+        cbs.onProgress?.(el.currentTime || 0);
+        raf = requestAnimationFrame(tick);
+      };
+
       const finish = (ok: boolean) => {
         if (done) return;
         done = true;
+        stopProgress();
         el.onended = null;
         el.onerror = null;
         resolve(ok);
       };
       el.onended = () => finish(true);
       el.onerror = () => finish(false);
+      el.onplay = () => {
+        stopProgress();
+        raf = requestAnimationFrame(tick);
+      };
       el.play().catch(() => finish(false));
     });
   }

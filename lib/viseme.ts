@@ -112,7 +112,10 @@ export function syllabifyWord(word: string): string[] {
  * `rate` 1 = normal. Makin lambat, makin panjang tiap suku kata.
  * Angka & kata panjang otomatis diberi durasi lebih panjang.
  */
-export function buildSyllableTimeline(text: string, rate = 1): { events: SyllableEvent[]; duration: number } {
+export function buildSyllableTimeline(
+  text: string,
+  rate = 1
+): { events: SyllableEvent[]; duration: number } {
   const clean = text
     .replace(/[*_#`]/g, "")
     .replace(/\s+/g, " ")
@@ -166,6 +169,20 @@ export function buildSyllableTimeline(text: string, rate = 1): { events: Syllabl
   return { events, duration: t };
 }
 
+/**
+ * Sesuaikan `rate` supaya total timeline suku kata sama dengan durasi audio
+ * yang sebenarnya. Ini kunci bibir "pas" dengan suara: tanpa ini, avatar bisa
+ * menutup mulut 1-2 detik sebelum kalimat audio selesai (atau sebaliknya).
+ */
+export function calibrateRate(text: string, audioSeconds: number, nominalRate = 1): number {
+  if (!text?.trim() || !(audioSeconds > 0.15)) return nominalRate;
+  const base = buildSyllableTimeline(text, 1).duration; // durasi pada rate 1
+  if (base <= 0.01) return nominalRate;
+  // durasi berskala ~1/rate
+  const fitted = base / audioSeconds;
+  return Math.max(0.55, Math.min(1.9, fitted));
+}
+
 function lerpPose(a: MouthPose, b: MouthPose, k: number): MouthPose {
   return {
     wide: a.wide + (b.wide - a.wide) * k,
@@ -202,18 +219,21 @@ export function sampleMouth(events: SyllableEvent[], t: number): MouthPose {
   if (rawLocal >= 1) return CLOSED;
   const local = Math.max(0, rawLocal);
 
-  // bentuk gelombang per suku kata: buka cepat (0.25) lalu tutup (0.75)
+  // rana bibir: buka cepat, tahan singkat, tutup; konsonan bilabial menutup
+  const attack = cur.pose.open < 0.1 ? 0.34 : 0.22;
   const envelope =
-    local < 0.28
-      ? Math.pow(local / 0.28, 0.82) // attack
-      : local < 0.62
+    local < attack
+      ? Math.pow(local / attack, 0.7)
+      : local < 0.6
         ? 1
-        : Math.pow(1 - (local - 0.62) / 0.38, 1.25); // release
+        : Math.pow(Math.max(0, 1 - (local - 0.6) / 0.4), 1.15);
 
+  // bibir tidak pernah benar-benar "beku" selama bunyi: ada riak kecil
+  const ripple = 0.06 * Math.sin((t * 17.3 + idx * 1.7) * 1.0);
   const amp = cur.tail ? 0 : Math.max(0, Math.min(1, envelope));
   const pose = {
-    wide: cur.pose.wide,
-    open: cur.pose.open * amp,
+    wide: cur.pose.wide + ripple * 0.25,
+    open: Math.max(0, cur.pose.open * amp + ripple * 0.12),
     round: cur.pose.round,
   };
 
@@ -267,18 +287,23 @@ export function headMotion(t: number, talkEnergy: number, seed = 1) {
   const talkX = (nx(t * 2.6 + 31) - 0.5) * 2 * talkEnergy;
   const talkY = (ny(t * 3.1 + 41) - 0.5) * 2 * talkEnergy;
 
+  // lapisan mikro: getaran otot leher, sangat kecil (sekitar 0,15 px)
+  const micro = (nx(t * 9.1 + 71) - 0.5) * 2;
+
   return {
     /** derajat — maksimal ±1,6° agar tidak terlihat mengayun */
-    tilt: slowZ * 0.95 + midX * 0.28 + talkX * 0.16,
+    tilt: slowZ * 0.95 + midX * 0.28 + talkX * 0.16 + micro * 0.06,
     /** piksel ruang gambar — kecil dan lambat */
-    nod: slowY * 1.15 + midY * 0.55 + talkY * 0.7,
-    sway: slowX * 1.35 + midX * 0.5 + talkX * 0.45,
+    nod: slowY * 1.15 + midY * 0.55 + talkY * 0.7 + micro * 0.16,
+    sway: slowX * 1.35 + midX * 0.5 + talkX * 0.45 + micro * 0.1,
+    /** 0..1 napas dada (dipakai untuk menggeser bahu sedikit) */
+    breathe: Math.sin(t * 1.15) * 0.5 + 0.5,
   };
 }
 
 /** Kedipan dengan pola manusia: interval acak, sesekali dua kali. */
 export function blinkAt(t: number, seed = 1) {
-  // rata-rata 4.1 detik, variasi dari noise
+  // rata-rata 4.1 detik, variasi dari noise (manusia: 2-10 detik)
   const base = 4.1;
   const jitter = (nx(Math.floor(t / base) + seed * 7) - 0.5) * 2.4;
   const period = Math.max(2.2, base + jitter);

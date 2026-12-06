@@ -4,6 +4,7 @@ import { SlideRenderer } from "./renderer";
 import { preloadPixarAvatar } from "./pixar";
 import { slideNarration, speechDuration } from "./narasi";
 import { normalizeForSpeech, splitForSpeech } from "./speech";
+import { calibrateRate } from "./viseme";
 import { animateState } from "./avatar";
 import { aspectSize, type AvatarConfig, type DeckSettings, type Slide, type Theme } from "./types";
 import { pickNeuralVoice, synthesizeSpeech } from "./ttsNeural";
@@ -402,7 +403,8 @@ export async function recordPresentation(opts: RecordOptions) {
           ...animateState(gt, { talking: opts.animate !== false }),
           // lipsync mengikuti kalimat yang benar-benar sedang berbunyi
           words: opts.animate === false ? undefined : liveText,
-          wordStart: au ? au.buf.duration - elapsed / 1000 : 0,
+          wordStart: au ? gt - elapsed / 1000 : 0,
+          lipRate: au ? calibrateRate(liveText || "", au.buf.duration) : 1,
           rate: (opts.settings as any)?.voiceRate ?? 1,
           energy: 0.6,
           expression: opts.avatar.expression || "warm",

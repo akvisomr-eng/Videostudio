@@ -5,6 +5,7 @@ import { animateState } from "./avatar";
 import { slideNarration, speechDuration } from "./narasi";
 import { Narrator, genderFromPreset, guessVoiceGender, loadVoices, normalizeForSpeech, splitForSpeech } from "./speech";
 import { NeuralNarrator, neuralStatus, pickNeuralVoice } from "./ttsNeural";
+import { calibrateRate } from "./viseme";
 import { aspectSize, type AvatarConfig, type DeckSettings, type Slide, type Theme } from "./types";
 
 export type AutoplayCallbacks = {
@@ -86,6 +87,8 @@ export function autoplay(canvas: HTMLCanvasElement, opts: AutoplayOpts, cbs: Aut
   let slideDuration = 0;
   let currentNarration = "";
   let spokenText = "";
+  /** rate bibir yang sudah dikalibrasi ke durasi audio frasa berjalan */
+  let lipRate = opts.voiceRate ?? (opts.settings as any)?.voiceRate ?? 1;
   let spokenStart = 0;
   let speechDone = false;
   let spokenElapsed = 0;
@@ -147,6 +150,16 @@ export function autoplay(canvas: HTMLCanvasElement, opts: AutoplayOpts, cbs: Aut
         speechDone = true;
         spokenText = "";
         cbs.onTalking?.(false);
+      },
+      onSpeak: (info: { text: string; duration: number; rate: number }) => {
+        spokenText = info.text;
+        lipRate = info.rate || lipRate;
+        // waktu mulai disetel dari progres audio yang sebenarnya
+        spokenStart = performance.now() / 1000;
+      },
+      onProgress: (sec: number) => {
+        // bibir mengikuti jam audio, bukan jam dinding -> selalu pas
+        spokenStart = performance.now() / 1000 - sec;
       },
       onError: () => {
         // server suara gagal -> beralih ke suara perangkat, jangan biarkan slide macet
@@ -247,6 +260,7 @@ export function autoplay(canvas: HTMLCanvasElement, opts: AutoplayOpts, cbs: Aut
       energy: 0.6,
       words: lipsyncText,
       wordStart: spokenStart,
+      lipRate,
       rate: (opts.settings as any)?.voiceRate ?? 1,
     };
 
