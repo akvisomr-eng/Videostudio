@@ -20,7 +20,7 @@ import { generateBook } from "../lib/book/generate.ts";
 import { runBookAgents, splitPage, packPoints, findingCounts } from "../lib/agents/book.ts";
 import { narrationForPage } from "../lib/book/narrate.ts";
 import { speechSeconds, estimateSpeechDuration } from "../lib/book/timing.ts";
-import { shouldAdvance, isVoiceDead } from "../lib/playback.ts";
+import { shouldAdvance, isVoiceDead, neededSlideSeconds } from "../lib/playback.ts";
 import { bookSrt } from "../lib/book/video.ts";
 
 let failed = 0;
@@ -54,6 +54,11 @@ ok(shouldAdvance({ elapsed: 9100, slideDuration: 5000, speechDone: false, voiceD
 ok(isVoiceDead(8000, 1000) && !isVoiceDead(8000, 5000) && !isVoiceDead(800, 100), "deteksi suara mati tidak salah tuduh");
 
 /* ------------------------------------------------------------------ */
+ok(neededSlideSeconds("", 6) === 6, "narasi kosong → durasi minimum");
+const longNarr = "Kalimat satu pendek. Kalimat dua pendek. Kalimat tiga pendek. Kalimat empat pendek.";
+ok(neededSlideSeconds(longNarr, 6) >= Math.ceil(4 * 0.18 + 1.4 + 1.4), "jeda antar kalimat + ekor ikut dihitung");
+ok(neededSlideSeconds("Satu dua tiga.", 40) === 40, "durasi pilihan pengguna yang lebih panjang dihormati");
+
 console.log("2. Generator + agen buku pada semua jenjang");
 for (const level of ["TK", "SD kelas 1-3", "SD kelas 4-6", "SMP", "SMA"]) {
   const book = generateBook(SRC, opts({ level }));

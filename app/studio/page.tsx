@@ -73,6 +73,7 @@ import {
 import { generateDeck } from "@/lib/engine";
 import { extractFromFile, extractUrl, guessKind, fileToDataUrl } from "@/lib/ingest";
 import { fullScript, slideNarration, speechDuration } from "@/lib/narasi";
+import { neededSlideSeconds } from "@/lib/playback";
 import {
   Narrator,
   genderFromPreset,
@@ -572,8 +573,33 @@ function StudioInner() {
 
   /* ------------------------- edit slide ------------------------- */
 
+  /**
+   * Terapkan suntingan slide. Dua hal dijaga otomatis:
+   *  1. naskah mengikuti isi slide bila guru tidak sedang menyunting naskahnya
+   *     sendiri — dulu poin yang diubah bisa tidak ikut dinarasikan;
+   *  2. durasi tidak pernah lebih pendek dari kebutuhan bicara + jeda, sehingga
+   *     slide tidak berganti di tengah kalimat.
+   */
   function patchSlide(idx: number, patch: Partial<Slide>) {
-    setSlides((prev) => prev.map((s, i) => (i === idx ? { ...s, ...patch } : s)));
+    setSlides((prev) =>
+      prev.map((s, i) => {
+        if (i !== idx) return s;
+        let next: Slide = { ...s, ...patch };
+        const narrationEdited = "notes" in patch;
+        const contentChanged = ["title", "subtitle", "bullets", "layout", "chart"].some((k) => k in patch);
+        if (contentChanged && !narrationEdited) {
+          const auto = slideNarration(next, i, prev.length, settings.language);
+          // catatan pembicara buatan pengguna tidak ditimpa
+          const old = (s.notes || "").trim();
+          const wasAuto = !old || old === (slideNarration(s, i, prev.length, settings.language) || "").trim();
+          if (wasAuto) next = { ...next, notes: auto };
+        }
+        const narration = (next.notes || "").trim() || slideNarration(next, i, prev.length, settings.language);
+        const need = neededSlideSeconds(narration, Number(next.duration_sec || 6));
+        if (need > Number(next.duration_sec || 0)) next = { ...next, duration_sec: need };
+        return next;
+      })
+    );
   }
 
   function moveSlide(idx: number, dir: -1 | 1) {
