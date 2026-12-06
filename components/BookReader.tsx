@@ -137,7 +137,8 @@ export function BookReader({
       // Gambar halaman dimuat lebih dulu: `autoplay` menggambar frame pertama
       // secara sinkron, jadi tanpa ini halaman bergambar tampil kosong (dan
       // gerakan Ken Burns baru mulai setelah setengah video).
-      preloadBookImages({ ...book, pages: current ? [current.p] : [] } as typeof book);
+      const target = shown[i]?.p;
+      if (target) preloadBookImages({ ...book, pages: [target] });
       handleRef.current = autoplay(
         cv,
         {
@@ -183,7 +184,7 @@ export function BookReader({
       );
       setPlaying(true);
     },
-    [autoAdvance, book, current, deck, push, settings, stop, total]
+    [autoAdvance, book, deck, push, settings, shown, stop, total]
   );
 
   // hentikan pemutaran saat halaman diganti manual
