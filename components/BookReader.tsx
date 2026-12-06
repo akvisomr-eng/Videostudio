@@ -17,6 +17,7 @@ import {
 import { SlideCanvas } from "@/components/SlideCanvas";
 import { BookPageView } from "@/components/BookPageView";
 import { HotspotActivity } from "@/components/HotspotActivity";
+import { HotspotOverlay } from "@/components/HotspotOverlay";
 import { autoplay } from "@/lib/autorun";
 import { preloadBookImages } from "@/lib/book/compose";
 import { preloadPixarAvatar } from "@/lib/pixar";
@@ -466,6 +467,16 @@ export function BookReader({
               ref={canvasRef}
               className={clsx("absolute inset-0 h-full w-full", playing ? "block" : "hidden")}
             />
+            {/* titik sentuh tetap bisa diklik saat video diputar */}
+            {page.image?.url && page.hotspots?.length ? (
+              <HotspotOverlay
+                url={page.image.url}
+                hotspots={page.hotspots}
+                accent={book.theme.accent || "#12cf90"}
+                lang={book.language}
+                speak={!muted}
+              />
+            ) : null}
             {!playing && (
               <button
                 onClick={() => playPage(index)}
