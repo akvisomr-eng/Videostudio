@@ -125,6 +125,10 @@ const FAQ = [
     a: "Proyek, slide, sumber, dan hasil rekaman disimpan di workspace Supabase LSI Enterprise dengan Row Level Security — hanya akun Anda yang bisa membacanya. Mode demo menyimpan data di perangkat Anda saja.",
   },
   {
+    q: "Apakah tersedia buku untuk TK/PAUD?",
+    a: "Ya. Di /buku pilih jenjang TK/PAUD: halaman dibatasi 3 poin dengan narasi ±40 kata, sampul dan penutup bergaya ajakan anak, serta soal latihan yang bisa dijawab dengan menunjuk benda di sekitar — bukan pertanyaan “Apa itu …?”.",
+  },
+  {
     q: "Bisakah hasilnya diedit di PowerPoint?",
     a: "Ekspor .pptx menghasilkan tiap slide sebagai gambar resolusi tinggi plus catatan pembicara di panel notes, sehingga bisa langsung dipresentasikan atau ditambahi anotasi.",
   },

@@ -63,8 +63,14 @@ export function SlideCanvas({
     const h = Math.round((width * VH) / VW);
     canvas.width = Math.round(width * dpr);
     canvas.height = Math.round(h * dpr);
-    canvas.style.width = `${width}px`;
-    canvas.style.height = `${h}px`;
+    // Ukuran layar TIDAK dipatok piksel di sini: kelas dari pemanggil (mis.
+    // "w-full") yang menentukan. Dulu `style.width` ditimpa ke nilai piksel
+    // tetap, sehingga di layar sempit canvas melebar keluar kartu dan tampilan
+    // terlihat rusak. Rasio tetap dijaga lewat width/height atribut.
+    canvas.style.aspectRatio = `${VW} / ${VH}`;
+    canvas.style.width = "100%";
+    canvas.style.height = "auto";
+    canvas.style.maxWidth = `${width}px`;
 
     const r = new SlideRenderer();
     const started = performance.now();

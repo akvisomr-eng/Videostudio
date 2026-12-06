@@ -337,10 +337,15 @@ export function BookReader({ book }: { book: Book }) {
       {/* halaman + video */}
       <div className="grid gap-3 lg:grid-cols-2">
         <div className="relative overflow-hidden rounded-2xl border border-white/10">
+          {/*
+            Halaman teks diberi tinggi minimum (bukan h-full): di layar sempit
+            halaman lebih tinggi daripada kolom video, dan dengan h-full isinya
+            terpotong oleh bingkai yang tinggi-nya ikut kolom.
+          */}
           <div
             key={page.id}
             className={clsx(
-              "h-full",
+              "min-h-[440px]",
               dir === 1 ? "animate-pageflip-next" : "animate-pageflip-prev"
             )}
           >
@@ -352,7 +357,7 @@ export function BookReader({ book }: { book: Book }) {
           <div className="relative overflow-hidden rounded-xl bg-black">
             {/* bilah kemajuan video halaman ini */}
             {playing && (
-              <div className="absolute inset-x-0 top-0 z-10 h-0.5 bg-white/10">
+              <div className="absolute inset-x-0 top-0 z-10 h-1 bg-black/40">
                 <div
                   className="h-full transition-[width] duration-200"
                   style={{ width: `${Math.round(progress * 100)}%`, background: book.theme.accent }}

@@ -5,8 +5,8 @@
   "description": "Videostudio \u2014 Studio presentasi & avatar ilustrasi bergerak untuk LSI Enterprise",
   "scripts": {
     "dev": "next dev -H 0.0.0.0 -p 3000",
-    "build": "next build",
-    "start": "next start -H 0.0.0.0 -p 3000",
+    "build": "NEXT_DIST_DIR=.next-build next build",
+    "start": "NEXT_DIST_DIR=.next-build next start -H 0.0.0.0 -p 3000",
     "lint": "next lint"
   },
   "dependencies": {
