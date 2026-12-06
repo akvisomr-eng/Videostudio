@@ -202,141 +202,186 @@ export function patchMouth(
   const mx = lm.mouthX * iw;
   const my = lm.mouthY * ih; // garis bibir
   const mw = Math.max(10, lm.mouthW * iw);
-  const mh = Math.max(6, lm.mouthH * ih);
-  const faceW = faceWidthOf(lm) * iw;
+  const mh = Math.max(5, lm.mouthH * ih);
+
+  // Garis bibir asli dicari dari bayangan tergelap di sekitar landmark:
+  // landmark template bisa beberapa piksel di atas lipatan bibir, dan mulut
+  // yang digambar di posisi salah terlihat seperti tempelan.
+  let lipY = my;
+  try {
+    const tr = ctx.getTransform ? ctx.getTransform() : null;
+    const kx = tr && tr.a ? tr.a : 1;
+    const ky = tr && tr.d ? tr.d : 1;
+    const ox = tr ? tr.e : 0;
+    const oy = tr ? tr.f : 0;
+    const bw = Math.round(mw * 0.9);
+    const bh = Math.round(mh * 4);
+    const bx = Math.round(ox + (mx - bw / 2) * kx);
+    const by = Math.round(oy + (my - mh * 1.4) * ky);
+    const px = ctx.getImageData(bx, by, Math.max(2, Math.round(bw * kx)), Math.max(2, Math.round(bh * ky)));
+    if (px && px.data && px.width > 4) {
+      let bestRow = -1;
+      let bestLum = 1e9;
+      for (let y = 0; y < px.height; y++) {
+        let sum = 0;
+        for (let x = 0; x < px.width; x++) {
+          const i = (y * px.width + x) * 4;
+          sum += 0.299 * px.data[i] + 0.587 * px.data[i + 1] + 0.114 * px.data[i + 2];
+        }
+        const lum = sum / px.width;
+        if (lum < bestLum) {
+          bestLum = lum;
+          bestRow = y;
+        }
+      }
+      if (bestRow >= 0) {
+        const devY = bestRow / ky;
+        // batasi koreksi supaya landmark yang sudah tepat tidak tergeser jauh
+        lipY = my + Math.max(-mh * 1.2, Math.min(mh * 1.6, devY - (my - mh * 1.4) + 0));
+        lipY = Math.max(my - mh * 1.2, Math.min(my + mh * 1.6, by / ky + devY));
+      }
+    }
+  } catch {
+    /* tanpa koreksi posisi */
+  }
 
   const pose = f.mouth || { open: f.speak, wide: 0.55, round: 0 };
   const jaw = Math.max(0, Math.min(1, f.jaw ?? pose.open));
-  const open = Math.max(0, Math.min(1, pose.open * 0.7 + jaw * 0.3));
+  const open = Math.max(0, Math.min(1, pose.open * 0.72 + jaw * 0.28));
   const wide = Math.max(0, Math.min(1, pose.wide ?? 0.55));
-  const round = Math.max(0, Math.min(1, pose.round ?? 0));
 
-  // Bicara normal: bukaan rahang ± 1/4 lebar bibir. Lebih besar terlihat menganga.
-  const maxDrop = Math.min(mw * 0.26, faceW * 0.16);
-  const drop = open * maxDrop;
-  if (drop < 0.6) return;
+  if (open <= 0.05) return;
 
-  const halfW = Math.max(mw * 0.58, faceW * 0.22);
-  const chinEnd = my + Math.max(mh * 7, faceW * 0.28); // batas bawah dagu
-  const y0 = Math.max(0, Math.round(my - mh * 1.2));
-  const yBot = Math.min(ih - 1, chinEnd + mh * 2);
-  const x0 = Math.max(0, Math.round(mx - halfW));
-  const w = Math.min(iw - x0, Math.round(halfW * 2));
-  const h = Math.floor(yBot - y0);
-  if (w < 8 || h < 8) return;
-
-  // getImageData/putImageData selalu di piksel perangkat & mengabaikan transform
-  const m = ctx.getTransform ? ctx.getTransform() : null;
-  const kx = m && m.a ? m.a : 1;
-  const ky = m && m.d ? m.d : 1;
-  const ox = m ? m.e : 0;
-  const oy = m ? m.f : 0;
-  const devX = Math.round(ox + x0 * kx);
-  const devY = Math.round(oy + y0 * ky);
-  const devW = Math.max(2, Math.round(w * kx));
-  const devH = Math.max(2, Math.round(h * ky));
-
-  let src: ImageData;
-  try {
-    src = ctx.getImageData(devX, devY, devW, devH);
-  } catch {
-    return; // kanvas tercemar -> biarkan tanpa warp
-  }
-  const s = src.data;
-  const rw = src.width;
-  const rh = src.height;
-  const out = ctx.createImageData(rw, rh);
-  const d = out.data;
-  d.set(s);
-
-  // posisi penting dalam piksel ROI
-  const lipR = (my - y0) * ky; // garis bibir
-  const jawR = (chinEnd - y0) * ky; // sendi rahang mulai mereda
-  const dropR = drop * ky;
-  const halfR = halfW * kx;
-  const mxR = (mx - x0) * kx;
-
-  // ---------- 1. rahang turun kaku + peredaman hanya di dagu ----------
-  for (let y = Math.ceil(lipR + dropR); y < rh; y++) {
-    // 1 dari bawah bibir sampai dagu, lalu mereda ke rahang
-    const t = Math.min(1, Math.max(0, (y - lipR) / Math.max(1, jawR - lipR)));
-    const ramp = t < 0 ? 1 : Math.pow(1 - t, 1.35);
-    const shift = dropR * (0.55 + 0.45 * ramp);
-    for (let x = 0; x < rw; x++) {
-      const dx = Math.abs(x - mxR);
-      if (dx > halfR) continue;
-      const hFall = Math.pow(Math.cos((dx / halfR) * Math.PI * 0.5), 1.5);
-      const sh = shift * hFall;
-      if (sh < 0.4) continue;
-      const from = Math.min(rh - 1, Math.max(0, Math.round(y - sh)));
-      const di = (y * rw + x) * 4;
-      const si = (from * rw + x) * 4;
-      d[di] = s[si];
-      d[di + 1] = s[si + 1];
-      d[di + 2] = s[si + 2];
-      d[di + 3] = s[si + 3];
-    }
-  }
-  ctx.putImageData(out, devX, devY);
-
-  // ---------- 2. rongga mulut mengisi celah antara bibir atas & bawah ----------
-  const lipHalf = (mw / 2) * (0.92 + wide * 0.1) * (1 - round * 0.08);
-  const gapTop = my - mh * 0.28;
-  const gapBot = gapTop + Math.max(mh * 0.55, drop * 0.98);
-  const cornerY = my + drop * 0.06;
+  // Bukaan rahang wajar untuk bicara: maksimum ±1/5 lebar bibir.
+  const gapH = Math.max(mh * 0.6, mw * 0.19 * open);
+  // mulut terbuka lebih sempit dari bibir saat tersenyum — bukan lensa lebar
+  const halfW = mw * (0.24 + wide * 0.06);
+  // rongga mengisi celah yang dibuat warp: dari garis bibir sampai sejauh
+  // bibir bawah turun
+  const top = lipY - mh * 0.05;
 
   ctx.save();
+
+  // ---------- turunkan bibir bawah + dagu (warp halus) ----------
+  // Foto asli tidak punya render mulut terbuka, jadi bibir bawah digeser turun
+  // sedikit. Pergeseran dibuat halus per piksel (tanpa garis) dan hanya di
+  // bawah garis bibir; rongganya kemudian diisi.
+  const dropRaw = gapH * 0.95;
+  const bot = lipY + dropRaw * 0.9;
+  const cornerY = lipY + dropRaw * 0.1;
+  if (dropRaw > 1.5) {
+    const tr = ctx.getTransform ? ctx.getTransform() : null;
+    const kx = tr && tr.a ? tr.a : 1;
+    const ky = tr && tr.d ? tr.d : 1;
+    const oxT = tr ? tr.e : 0;
+    const oyT = tr ? tr.f : 0;
+    const halfShift = Math.max(mw * 0.42, 12);
+    const yTop = lipY - mh * 0.4;
+    const yBot = Math.min(ih - 1, lipY + Math.max(mh * 7, mw * 0.3));
+    const x0 = Math.max(0, Math.round(mx - halfShift));
+    const y0 = Math.max(0, Math.round(yTop));
+    const w = Math.min(iw - x0, Math.round(halfShift * 2));
+    const h = Math.floor(yBot - y0);
+    if (w > 8 && h > 8) {
+      const devX = Math.round(oxT + x0 * kx);
+      const devY = Math.round(oyT + y0 * ky);
+      const devW = Math.max(2, Math.round(w * kx));
+      const devH = Math.max(2, Math.round(h * ky));
+      try {
+        const src = ctx.getImageData(devX, devY, devW, devH);
+        const out = ctx.createImageData(devW, devH);
+        const sd = src.data;
+        const dd = out.data;
+        dd.set(sd);
+        const lipR = (lipY - y0) * ky;
+        const halfR = halfShift * kx;
+        const mxR = (mx - x0) * kx;
+        const dropR = dropRaw * ky;
+        for (let y = 1; y < devH; y++) {
+          if (y <= lipR) continue;
+          const vy = Math.min(1, (y - lipR) / Math.max(1, devH - lipR));
+          const ramp = Math.pow(1 - vy, 1.5);
+          for (let x = 0; x < devW; x++) {
+            const dx = Math.abs(x - mxR);
+            if (dx > halfR) continue;
+            const hf = Math.pow(Math.cos((dx / halfR) * Math.PI * 0.5), 2);
+            const shift = dropR * ramp * hf;
+            if (shift < 0.4) continue;
+            const from = Math.min(devH - 1, Math.max(0, Math.round(y - shift)));
+            const di = (y * devW + x) * 4;
+            const si = (from * devW + x) * 4;
+            dd[di] = sd[si];
+            dd[di + 1] = sd[si + 1];
+            dd[di + 2] = sd[si + 2];
+            dd[di + 3] = sd[si + 3];
+          }
+        }
+        ctx.putImageData(out, devX, devY);
+      } catch {
+        /* tanpa warp */
+      }
+    }
+  }
+
+  // ---------- rongga mulut ----------
   const shape = () => {
     ctx.beginPath();
-    ctx.moveTo(mx - lipHalf, cornerY);
-    ctx.quadraticCurveTo(mx - lipHalf * 0.5, gapTop - mh * 0.25, mx, gapTop);
-    ctx.quadraticCurveTo(mx + lipHalf * 0.5, gapTop - mh * 0.25, mx + lipHalf, cornerY);
-    ctx.quadraticCurveTo(mx + lipHalf * 0.45, gapBot, mx, gapBot + mh * 0.06);
-    ctx.quadraticCurveTo(mx - lipHalf * 0.45, gapBot, mx - lipHalf, cornerY);
+    ctx.moveTo(mx - halfW, cornerY);
+    ctx.quadraticCurveTo(mx - halfW * 0.45, top - mh * 0.5, mx, top);
+    ctx.quadraticCurveTo(mx + halfW * 0.45, top - mh * 0.5, mx + halfW, cornerY);
+    ctx.quadraticCurveTo(mx + halfW * 0.42, bot, mx, bot + mh * 0.1);
+    ctx.quadraticCurveTo(mx - halfW * 0.42, bot, mx - halfW, cornerY);
     ctx.closePath();
   };
-
   shape();
-  const mg = ctx.createLinearGradient(mx, gapTop, mx, gapBot);
-  mg.addColorStop(0, "rgba(18,7,9,0.92)");
-  mg.addColorStop(0.62, "rgba(48,17,20,0.9)");
-  mg.addColorStop(1, "rgba(84,38,36,0.8)");
-  ctx.fillStyle = mg;
+  const g = ctx.createLinearGradient(mx, top, mx, bot);
+  g.addColorStop(0, "rgba(28,10,12,0.95)");
+  g.addColorStop(0.55, "rgba(58,20,22,0.95)");
+  g.addColorStop(1, "rgba(96,44,42,0.9)");
+  ctx.fillStyle = g;
+  ctx.shadowColor = "rgba(30,10,12,0.45)";
+  ctx.shadowBlur = Math.max(2, mh * 0.7);
   ctx.fill();
+  ctx.shadowBlur = 0;
 
-  // gigi atas: pita tipis, hanya bagian tengah
-  const teethH = Math.min((gapBot - gapTop) * 0.42, mh * 1.6);
-  if (teethH > 1) {
+  // gigi atas + lidah, hanya bila cukup terbuka
+  if (open > 0.4) {
     ctx.save();
     shape();
     ctx.clip();
-    const tg = ctx.createLinearGradient(mx, gapTop, mx, gapTop + teethH);
-    tg.addColorStop(0, "rgba(252,250,245,0.98)");
-    tg.addColorStop(1, "rgba(212,199,186,0.85)");
+    const teethH = gapH * 0.2;
+    const tg = ctx.createLinearGradient(mx, top, mx, top + teethH);
+    tg.addColorStop(0, "rgba(252,250,246,0.97)");
+    tg.addColorStop(1, "rgba(210,197,184,0.9)");
     ctx.fillStyle = tg;
     ctx.beginPath();
-    ctx.moveTo(mx - lipHalf * 0.66, cornerY - mh * 0.15);
-    ctx.lineTo(mx + lipHalf * 0.66, cornerY - mh * 0.15);
-    ctx.lineTo(mx + lipHalf * 0.6, gapTop + teethH);
-    ctx.quadraticCurveTo(mx, gapTop + teethH + mh * 0.28, mx - lipHalf * 0.6, gapTop + teethH);
+    ctx.moveTo(mx - halfW * 0.62, cornerY - mh * 0.1);
+    ctx.lineTo(mx + halfW * 0.62, cornerY - mh * 0.1);
+    ctx.lineTo(mx + halfW * 0.58, top + teethH);
+    ctx.quadraticCurveTo(mx, top + teethH + mh * 0.6, mx - halfW * 0.58, top + teethH);
     ctx.closePath();
     ctx.fill();
+    if (open > 0.55) {
+      ctx.fillStyle = "rgba(150,62,66,0.35)";
+      ctx.beginPath();
+      ctx.ellipse(mx, bot - gapH * 0.22, halfW * 0.42, gapH * 0.22, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
     ctx.restore();
   }
 
-  // bibir: tepi atas & bawah rongga (tipis, mengikuti lengkung asli)
-  ctx.strokeStyle = skin.lipSoft || skin.lip;
-  ctx.globalAlpha = 0.62;
-  ctx.lineCap = "round";
-  ctx.lineWidth = Math.max(1, mh * 0.16);
-  ctx.beginPath();
-  ctx.moveTo(mx - lipHalf, cornerY);
-  ctx.quadraticCurveTo(mx, gapTop - mh * 0.26, mx + lipHalf, cornerY);
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.moveTo(mx - lipHalf, cornerY);
-  ctx.quadraticCurveTo(mx, gapBot + mh * 0.12, mx + lipHalf, cornerY);
-  ctx.stroke();
+  // ---------- bayangan lembut di sekitar mulut ----------
+  // Foto asli tidak punya "garis bibir" yang tajam; supaya tidak terlihat
+  // seperti digambar, tepi rongga dilembutkan dengan shadowBlur dan tidak
+  // ada stroke warna bibir.
+  ctx.globalAlpha = 0.25;
+  ctx.shadowColor = "rgba(40,14,16,0.55)";
+  ctx.shadowBlur = Math.max(2, mh * 0.9);
+  ctx.fillStyle = "rgba(60,24,26,0.35)";
+  shape();
+  ctx.fill();
+  ctx.shadowBlur = 0;
+  ctx.globalAlpha = 1;
   ctx.restore();
 }
 
