@@ -131,6 +131,10 @@ const FAQ = [
     a: "Ya. Di /buku pilih jenjang TK/PAUD: halaman dibatasi 3 poin dengan narasi ±40 kata, sampul dan penutup bergaya ajakan anak, serta soal latihan yang bisa dijawab dengan menunjuk benda di sekitar — bukan pertanyaan “Apa itu …?”.",
   },
   {
+    q: "Kenapa durasi slide tidak bisa saya pendekkan sesuka hati?",
+    a: "Setiap slide punya durasi minimum agar narasinya selesai sebelum slide berganti: panjang bicara + jeda antar kalimat + 1,4 detik. Angka ini dipakai sama oleh pratinjau, agen Tata Letak, dan rekaman, jadi video tidak pernah terpotong. Untuk mempersingkat, ringkas dulu narasinya.",
+  },
+  {
     q: "Bagaimana buku video memastikan suara tidak terpotong?",
     a: "Durasi setiap halaman selalu dihitung ulang dari panjang naskah: durasi bicara + jeda antar kalimat + 1,4 detik. Halaman yang terlalu padat dipecah oleh agen Scene pada batas poin atau soal, jadi tidak ada kalimat yang terputus di tengah. Di Studio buku, tombol Agen menampilkan temuan dan perbaikan yang bisa Anda terapkan sendiri.",
   },

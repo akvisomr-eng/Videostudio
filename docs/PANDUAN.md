@@ -177,8 +177,14 @@ Uji otomatis: `npx esbuild scripts/check-book-agents.mjs --bundle --platform=nod
 
 Tombol **Tinjau** di Studio memeriksa slide sebelum direkam: judul kosong,
 narasi kosong/terlalu panjang, poin berisiko terpotong, durasi terlalu pendek,
-dan slide yang belum punya gambar. Setiap temuan hanya menunjuk slide — tidak
-ada yang diubah otomatis. Skor 0–100: error −20, saran −6, info −2.
+**durasi lebih pendek daripada narasi (narasi terpotong)**, dan slide yang belum
+punya gambar. Setiap temuan hanya menunjuk slide — tidak ada yang diubah
+otomatis. Skor 0–100: error −20, saran −6, info −2.
+
+Suntingan di Studio juga sudah aman: mengubah judul/poin menyusun ulang naskah
+slide itu, dan durasi tidak bisa diturunkan di bawah kebutuhan bicara
+(bicara + jeda antar kalimat + 1,4 detik). Menekan **Sesuaikan narasi** memakai
+perhitungan yang sama dengan agen Tata Letak.
 
 ## Pintasan
 | Tombol | Fungsi |
