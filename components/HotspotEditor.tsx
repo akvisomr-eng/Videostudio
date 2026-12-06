@@ -54,6 +54,9 @@ export function HotspotEditor({
   const [prompt, setPrompt] = useState("");
   const [feedback, setFeedback] = useState<{ text: string; matched: boolean } | null>(null);
   const boxRef = useRef<HTMLDivElement | null>(null);
+  // Titik yang sedang digeser disimpan lokal supaya gerakan halus; perubahan
+  // baru disimpan ke buku saat jari/mouse dilepas (tidak membanjiri riwayat).
+  const [drag, setDrag] = useState<{ index: number; x: number; y: number } | null>(null);
 
   const current = list[Math.min(sel, Math.max(0, list.length - 1))];
 
@@ -114,6 +117,43 @@ export function HotspotEditor({
 
   const autoCues = useMemo(() => spreadCues(list, durationSec), [list, durationSec]);
 
+  /** posisi pointer dalam persen terhadap kotak gambar */
+  function pct(evt: { clientX: number; clientY: number }) {
+    const rect = boxRef.current?.getBoundingClientRect();
+    if (!rect) return null;
+    return {
+      x: Math.max(0, Math.min(100, ((evt.clientX - rect.left) / rect.width) * 100)),
+      y: Math.max(0, Math.min(100, ((evt.clientY - rect.top) / rect.height) * 100)),
+    };
+  }
+
+  function startDrag(e: React.PointerEvent, index: number) {
+    e.stopPropagation();
+    e.preventDefault();
+    setSel(index);
+    const p = pct(e);
+    if (!p) return;
+    (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
+    setDrag({ index, x: p.x, y: p.y });
+  }
+
+  function moveDrag(e: React.PointerEvent) {
+    if (!drag) return;
+    const p = pct(e);
+    if (p) setDrag({ index: drag.index, x: p.x, y: p.y });
+  }
+
+  function endDrag() {
+    if (!drag) return;
+    const next = list.map((h, i) =>
+      i === drag.index
+        ? { ...h, x: Math.round(drag.x * 10) / 10, y: Math.round(drag.y * 10) / 10 }
+        : h
+    );
+    setDrag(null);
+    commit(next);
+  }
+
   return (
     <div className="space-y-3">
       {!imageUrl ? (
@@ -126,7 +166,8 @@ export function HotspotEditor({
           {/* kanvas pemilihan area */}
           <div>
             <p className={clsx(labelCls, "mb-1")}>
-              <MousePointerClick size={10} className="mr-1 inline" /> klik gambar untuk menaruh titik sentuh
+              <MousePointerClick size={10} className="mr-1 inline" /> klik gambar untuk menaruh titik sentuh · geser
+              bulatan untuk memindahkan
             </p>
             <div ref={boxRef} onClick={addAt} className="relative cursor-crosshair">
               <img
@@ -135,29 +176,35 @@ export function HotspotEditor({
                 className="block w-full rounded-lg border border-white/10"
                 draggable={false}
               />
-              {list.map((h, i) => (
+              {list.map((h, i) => {
+                const pos = drag?.index === i ? drag : h;
+                return (
                 <button
                   key={h.id}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setSel(i);
-                  }}
+                  onPointerDown={(e) => startDrag(e, i)}
+                  onPointerMove={moveDrag}
+                  onPointerUp={endDrag}
+                  onPointerCancel={endDrag}
+                  onClick={(e) => e.stopPropagation()}
                   className={clsx(
                     "absolute -translate-x-1/2 -translate-y-1/2 rounded-full border-2 text-[10px] font-bold text-white",
                     i === sel ? "border-white" : "border-white/40"
                   )}
                   style={{
-                    left: `${h.x}%`,
-                    top: `${h.y}%`,
+                    left: `${pos.x}%`,
+                    top: `${pos.y}%`,
                     width: `${h.size}%`,
                     height: `${h.size}%`,
                     background: i === sel ? `${accent}33` : "rgba(0,0,0,0.25)",
+                    cursor: drag?.index === i ? "grabbing" : "grab",
+                    touchAction: "none",
                   }}
-                  title={h.label}
+                  title={`${h.label} — geser untuk memindahkan`}
                 >
                   {i + 1}
                 </button>
-              ))}
+                );
+              })}
             </div>
           </div>
 
@@ -244,6 +291,10 @@ export function HotspotEditor({
                   ))}
                 </div>
               </div>
+
+              <p className="text-[10px] text-slate-500">
+                posisi {Math.round(current.x)}% , {Math.round(current.y)}% dari kiri-atas gambar
+              </p>
 
               <div className="grid gap-2 sm:grid-cols-2">
                 <div>
