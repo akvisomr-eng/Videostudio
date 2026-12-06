@@ -26,6 +26,7 @@ import { BOOK_KIND_LABEL } from "../book/types";
 import { narrationForPage, isEarlyLevel, capWords } from "../book/narrate";
 import { estimateSpeechDuration, estimateExerciseDuration, speechSeconds } from "../book/timing";
 import { composeSlide } from "../book/compose";
+import { neededSlideSeconds } from "../playback";
 
 export type BookAgentId = "naskah-buku" | "scene" | "suara-buku" | "sinkron" | "penjaga-buku";
 
@@ -319,8 +320,9 @@ export function sinkronDurasi(book: Book, seconds: number[], tail = 1.4, minSec 
   let adjusted = 0;
   const pages = book.pages.map((p, i) => {
     if (p.hidden) return p;
-    const need = Math.ceil((seconds[i] || 0) + tail);
-    const final = Math.max(minSec, need);
+    // satu aturan dengan pemutaran: bicara + jeda antar kalimat + ekor
+    const need = neededSlideSeconds(p.narration, minSec);
+    const final = Math.max(minSec, need, Math.ceil((seconds[i] || 0) + tail));
     if (final > (p.durationSec || 0)) {
       adjusted += 1;
       return { ...p, durationSec: final };

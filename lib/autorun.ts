@@ -2,13 +2,13 @@
 
 import { SlideRenderer, VH, VW } from "./renderer";
 import { animateState } from "./avatar";
-import { slideNarration, speechDuration } from "./narasi";
+import { slideNarration } from "./narasi";
 import { Narrator, genderFromPreset, guessVoiceGender, loadVoices, normalizeForSpeech, splitForSpeech } from "./speech";
 import { NeuralNarrator, neuralStatus, pickNeuralVoice } from "./ttsNeural";
 import { calibrateRate } from "./viseme";
 import { aspectSize, type AvatarConfig, type DeckSettings, type Slide, type Theme } from "./types";
 import { animatedSlide } from "./book/compose";
-import { shouldAdvance, isVoiceDead } from "./playback";
+import { shouldAdvance, isVoiceDead, neededSlideSeconds } from "./playback";
 import { expectedSpeechMs } from "./agents/media";
 
 export type AutoplayCallbacks = {
@@ -267,9 +267,9 @@ export function autoplay(canvas: HTMLCanvasElement, opts: AutoplayOpts, cbs: Aut
     // durasi: cukup untuk narasi + jeda, minimal sesuai durasi slide
     spokenText = "";
     spokenStart = performance.now() / 1000;
-    const speechSec = speechDuration(normalizeForSpeech(currentNarration, lang));
     const minDur = Number(opts.slides[i].duration_sec || 12);
-    slideDuration = Math.max(minDur, speechSec + 1.2) * 1000;
+    // durasi bicara + jeda antar kalimat + ekor (satu aturan dengan agen)
+    slideDuration = neededSlideSeconds(normalizeForSpeech(currentNarration, lang), minDur) * 1000;
 
     if (canVoice() && currentNarration) {
       speakText(currentNarration);

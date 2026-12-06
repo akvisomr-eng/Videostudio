@@ -14,12 +14,11 @@
 
 import type { Agent } from "./types";
 
-/** pemisah kalimat sederhana: jeda TTS mengikuti jumlah kalimat, bukan potongan 180 karakter */
-const splitSentences = (text: string): string[] => (text.match(/[^.!?…]+[.!?…]*/g) || []).map((s) => s.trim()).filter(Boolean);
+// Catatan: jeda antar kalimat SUDAH dihitung oleh Agen Suara di
+// `narrationSeconds`. Menambahkannya lagi di sini membuat durasi slide
+// membengkak dua kali (video terasa berhenti). Cukup tambahkan ekor saja.
 /** Jeda setelah narasi selesai sebelum slide berganti (detik). */
 const TAIL = 1.4;
-/** Jeda antar kalimat yang ikut diucapkan mesin suara (detik). */
-const SENTENCE_PAUSE = 0.18;
 
 export const tataletakAgent: Agent = {
   id: "tata-letak",
@@ -33,11 +32,7 @@ export const tataletakAgent: Agent = {
     let adjusted = 0;
     data.durations = data.slides.map((slide, i) => {
       const min = Number(slide.duration_sec || 12);
-      // jeda antar kalimat ikut terpakai saat pemutaran — dulu tidak dihitung,
-      // sehingga slide dengan banyak kalimat pendek berganti tepat saat kalimat
-      // terakhir sedang diucapkan.
-      const pauses = Math.max(0, splitSentences(data.narration[i] || "").length - 1) * SENTENCE_PAUSE;
-      const need = (data.narrationSeconds[i] || 0) + pauses + TAIL;
+      const need = (data.narrationSeconds[i] || 0) + TAIL;
       const final = Math.max(min, Math.ceil(need));
       if (final !== min) adjusted += 1;
       return final;

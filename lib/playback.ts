@@ -1,5 +1,7 @@
 "use client";
 
+import { speechDuration } from "./narasi";
+
 /**
  * Aturan kapan slide boleh berganti.
  *
@@ -52,4 +54,29 @@ export function shouldAdvance({ elapsed, slideDuration, speechDone, voiceDead, h
 export function isVoiceDead(expectedMs: number, elapsedMs: number, minExpected = 1200): boolean {
   if (expectedMs < minExpected) return false;
   return elapsedMs < expectedMs * 0.5;
+}
+
+/** Jeda antar kalimat yang ikut diucapkan mesin suara (detik). */
+export const SENTENCE_PAUSE = 0.18;
+/** Jeda setelah narasi selesai sebelum slide berganti (detik). */
+export const TAIL = 1.4;
+
+/** Jumlah kalimat dalam narasi (untuk menghitung jeda TTS). */
+export function sentenceCount(text: string): number {
+  return (text.match(/[^.!?…]+[.!?…]*/g) || []).filter((s) => s.trim()).length;
+}
+
+/**
+ * Lama satu slide yang dijamin cukup: durasi bicara + jeda antar kalimat +
+ * ekor, tidak pernah lebih pendek dari durasi minimum yang dipilih pengguna.
+ *
+ * Satu-satunya sumber angka ini: `autorun` (pemutaran), agen Tata Letak
+ * (studio), dan agen Sinkron (buku) memakainya, sehingga pratinjau, rekaman,
+ * dan ekspor tidak pernah berbeda.
+ */
+export function neededSlideSeconds(narration: string, minSec = 6, wpm = 150): number {
+  const text = (narration || "").trim();
+  if (!text) return Math.max(minSec, 3);
+  const pauses = Math.max(0, sentenceCount(text) - 1) * SENTENCE_PAUSE;
+  return Math.max(minSec, Math.ceil(speechDuration(text, wpm) + pauses + TAIL));
 }
