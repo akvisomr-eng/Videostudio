@@ -11,10 +11,44 @@
  * Input : <id>.png (dasar) + tmp-open-test/<id>.png (render open mentah)
  * Output: public/avatars/<id>-open.png  (ukuran = dasar, framing = dasar)
  */
-import "/tmp/cvtest/shim.mjs";
-const { createCanvas, loadImage } = await import("@napi-rs/canvas");
-const { PRESET_LANDMARKS } = await import("/tmp/cvtest/face.mjs");
-const fs = await import("fs");
+import { createCanvas, loadImage } from "@napi-rs/canvas";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+/**
+ * Cari sumber agar skrip ini mandiri:
+ *  - `@napi-rs/canvas`  : opsional, install dulu bila belum ada
+ *  - landmark avatar    : dibaca dari lib/face.ts (satu sumber kebenaran)
+ */
+const here = path.dirname(fileURLToPath(import.meta.url));
+const root = path.resolve(here, "..");
+
+/** Ambil PRESET_LANDMARKS dari lib/face.ts tanpa build step. */
+async function loadLandmarks() {
+  const src = fs.readFileSync(path.join(root, "lib/face.ts"), "utf8");
+  const start = src.indexOf("export const PRESET_LANDMARKS");
+  const body = src.slice(start);
+  const map = {};
+  // kunci bisa dikutip ("guru-tk") atau tanpa kutip (eksekutif)
+  const re = /"?([a-z][a-z-]*)"?\s*:\s*\{([^}]+)\}/g;
+  let m;
+  while ((m = re.exec(body))) {
+    const id = m[1];
+    const obj = {};
+    for (const part of m[2].split(",")) {
+      const kv = part.split(":");
+      if (kv.length !== 2) continue;
+      const key = kv[0].trim();
+      const val = Number(kv[1].trim());
+      if (key && !Number.isNaN(val)) obj[key] = val;
+    }
+    if (Object.keys(obj).length) map[id] = obj;
+  }
+  return map;
+}
+
+const PRESET_LANDMARKS = await loadLandmarks();
 
 const S = 4;
 function grayOf(img, w, h) {
@@ -79,10 +113,26 @@ function mouthCentroid(img, lm, BW, BH) {
   return { x: bx + sx / take, y: by + sy / take };
 }
 
-for (const id of process.argv.slice(2)) {
-  const base = await loadImage(`public/avatars/${id}.png`);
-  const src = await loadImage(`tmp-open-test/${id}.png`);
+const ids = process.argv.slice(2);
+if (!ids.length) {
+  console.error("Pakai: node scripts/align-avatar-open.mjs <id> [id...]");
+  process.exit(1);
+}
+
+for (const id of ids) {
+  const basePath = path.join(root, "public/avatars", `${id}.png`);
+  const rawPath = path.join(root, "tmp-open-test", `${id}.png`);
+  if (!fs.existsSync(rawPath)) {
+    console.error(`${id}: tidak ada ${path.relative(root, rawPath)} (render open mentah)`);
+    continue;
+  }
+  const base = await loadImage(basePath);
+  const src = await loadImage(rawPath);
   const lm = PRESET_LANDMARKS[id];
+  if (!lm) {
+    console.error(`${id}: landmark tidak ditemukan di lib/face.ts`);
+    continue;
+  }
   const BW = base.width, BH = base.height;
   const r = fit(base, src, BW, BH);
   const s = r.s, tx = r.tx * S, ty = r.ty * S;
@@ -98,6 +148,6 @@ for (const id of process.argv.slice(2)) {
   const fc = final.getContext("2d");
   fc.imageSmoothingQuality = "high";
   fc.drawImage(stage, Math.round(dx), Math.round(dy));
-  fs.writeFileSync(`public/avatars/${id}-open.png`, final.toBuffer("image/png"));
+  fs.writeFileSync(path.join(root, "public/avatars", `${id}-open.png`), final.toBuffer("image/png"));
   console.log(id, `s=${s.toFixed(3)} shift=${dx.toFixed(1)},${dy.toFixed(1)} err=${r.err.toFixed(2)}`);
 }

@@ -107,5 +107,23 @@ disilangkan mengikuti suku kata yang benar-benar diucapkan.
 - **Gerak kepala** memakai noise berlapis (bukan sinus berulang) dengan amplitudo kecil
   (±1° miring, ±1 px ayun) supaya terasa seperti orang duduk, bukan animasi kartun.
 - **Kedipan** memakai interval acak 2–6 detik dengan sesekali kedip ganda.
-- Untuk avatar hasil generator foto, sistem otomatis membuat render mulut-terbuka
-  lewat edge function `avatar-studio`, sehingga perilakunya sama.
+- **Tempo bibir mengikuti audio nyata**: durasi audio dari TTS diukur, lalu kecepatan
+  animasi dikalibrasi (`calibrateRate`) supaya jumlah buka-tutup mulut sama dengan jumlah
+  suku kata yang terdengar — bukan mengikuti jam dinding.
+- **Kedua render wajib sejajar.** `lib/mouthswap.ts` menempelkan potongan gambar "open"
+  di area mulut. Kalau render "open" beda ukuran/pembingkaian, mulut terlihat bergeser
+  sendiri. Skrip `scripts/align-avatar-open.mjs` menyiapkan `<id>-open.png` seukuran gambar
+  dasar dengan mencocokkan pita mata/hidung:
+
+  ```bash
+  # render open mentah (dari editor gambar) ditaruh di tmp-open-test/<id>.png
+  npm i -D @napi-rs/canvas
+  node scripts/align-avatar-open.mjs eksekutif guru-tk presenter analis dokter dosen
+  ```
+
+- Nadanya dinetralkan: render "open" punya bayangan di bawah bibir yang tidak ada di gambar
+  dasar, jadi `drawMouthSwap` mengoreksi luminansi per baris. Tanpa ini muncul pita abu di dagu.
+  Pengolahan piksel di-cache per gambar, jadi pemutaran tidak melambat.
+- Untuk avatar hasil generator foto yang tidak punya render mulut-terbuka, `patchMouth`
+  (`lib/facefx.ts`) menurunkan bibir bawah + dagu secara halus dan mengisi rongga mulut.
+  Hasilnya lebih sederhana daripada mouth-swap, tetapi tetap sinkron dengan suku kata.
