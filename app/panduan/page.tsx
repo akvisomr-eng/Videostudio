@@ -12,6 +12,7 @@ import {
   FileText,
   Film,
   Globe2,
+  Hand,
   Image as ImageIcon,
   Keyboard,
   Layers,
@@ -251,6 +252,46 @@ export default function PanduanPage() {
               ))}
             </ul>
           </div>
+        </section>
+
+        {/* buku interaktif */}
+        <section className="card mt-10 overflow-hidden">
+          <div className="p-5">
+            <p className="mb-2 flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.16em] text-slate-400">
+              <Hand size={13} /> Buku interaktif: gambar yang bisa disentuh
+            </p>
+            <p className="max-w-3xl text-sm leading-relaxed text-slate-300">
+              Tandai bagian gambar (misalnya apel pada halaman “Huruf A”), tulis prompt seperti
+              <span className="text-brand-300"> “apel memantul pelan”</span>, atau pilih template animasi. Saat siswa
+              menyentuh apel — di halaman buku maupun saat video diputar — bagian itu beranimasi. Animasi dihitung
+              dari gambar diam, jadi ringan, deterministik, dan ikut terekam di video.
+            </p>
+            <ul className="mt-3 grid gap-1.5 sm:grid-cols-2">
+              {[
+                "10 template animasi: membesar, memantul, berdenyut, berputar, bergoyang, mengapung, menggigil, mengecil, berkilau, perbesar & tahan",
+                "Prompt bahasa bebas: kata kunci memilih efek + durasi (mis. “berputar cepat 0,6 detik”)",
+                "Kalimat yang diucapkan saat bagian disentuh — buku ramah anak yang belum bisa membaca",
+                "Latihan “temukan bagian” otomatis di pembaca buku, lengkap dengan progres",
+                "Waktu animasi di video: manual per titik atau “atur otomatis” tanpa melewati durasi halaman",
+                "Agen Interaktif memeriksa dan merapikan titik sentuh serta waktu animasinya",
+              ].map((t) => (
+                <li key={t} className="flex items-start gap-2 text-[12px] leading-relaxed text-slate-400">
+                  <CheckCircle2 size={13} className="mt-0.5 shrink-0 text-brand-300/80" />
+                  <span>{t}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src="/docs/interaktif-demo.png"
+            alt="Tiga potongan video: apel sebelum disentuh, saat memantul dengan cincin sorotan, lalu kembali tenang"
+            className="w-full border-t border-white/8 bg-ink-950"
+          />
+          <p className="border-t border-white/8 px-5 py-2 text-[10px] text-slate-500">
+            Tangkapan nyata dari renderer: apel memantul pada detik ke-4 halaman, lalu kembali tenang. Pratinjau di
+            editor, pemutar buku, dan rekaman video memakai perhitungan yang sama.
+          </p>
         </section>
 
         {/* pintasan */}
