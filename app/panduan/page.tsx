@@ -69,6 +69,18 @@ const STEPS = [
   },
   {
     n: "05",
+    icon: Sparkles,
+    title: "Jalankan agen (opsional)",
+    body:
+      "Tombol “Agen” di Studio menjalankan lima agen berurutan: Naskah menyusun voice-over, Suara menghitung durasi bicara, " +
+      "Animasi mengkalibrasi tempo bibir, Tata Letak menyamakan durasi slide, lalu Penjaga Kualitas memeriksa semuanya.",
+    tips: [
+      "Setiap agen hanya menulis bagiannya sendiri — tidak ada yang saling menimpa, jadi hasilnya bisa ditebak.",
+      "Temuan Penjaga Kualitas punya tombol perbaikan; tidak ada yang berubah sebelum Anda menekan “Terapkan”.",
+    ],
+  },
+  {
+    n: "06",
     icon: Film,
     title: "Rekam & bagikan",
     body: "Rekam video langsung di browser, unduh PDF/PowerPoint/gambar, ekspor script narasi, atau buat tautan publik untuk diputar kapan saja.",

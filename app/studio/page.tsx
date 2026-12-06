@@ -46,6 +46,8 @@ import {
 import { AvatarAny, AvatarStage, PixarBadge } from "@/components/AvatarStage";
 import { SlideCanvas } from "@/components/SlideCanvas";
 import { Modal, Progress, Spinner, Tabs, useToast } from "@/components/ui";
+import { AgentPanel } from "@/components/AgentPanel";
+import { Brain, } from "lucide-react";
 import { AVATAR_EXPRESSIONS, AVATAR_PRESETS, animateState, type ExpressionKey } from "@/lib/avatar";
 import {
   generateFromPhoto,
@@ -182,10 +184,13 @@ function StudioInner() {
   const [autoSavedAt, setAutoSavedAt] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [agentsOpen, setAgentsOpen] = useState(false);
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
   const [testingVoice, setTestingVoice] = useState(false);
   const [neuralReady, setNeuralReady] = useState<boolean | null>(null);
   const [lipRate, setLipRate] = useState(1);
+  /** tempo bibir hasil kalibrasi agen animasi (menimpa nilai sesaat dari tes suara) */
+  const [agentLipRate, setAgentLipRate] = useState<number | null>(null);
   const [lipText, setLipText] = useState("");
   const [lipStart, setLipStart] = useState(0);
   // generator avatar dari foto
@@ -723,6 +728,8 @@ function StudioInner() {
         // pakai neural hanya bila layanan sudah terverifikasi siap
         ttsEngine: neuralOn() && neuralReady ? "neural" : "device",
         neuralVoice: activeNeuralVoice().id,
+        // hasil kalibrasi Agen Animasi dipakai sampai audio asli terukur
+        lipRate: agentLipRate ?? undefined,
       },
       {
         onSlide: (i) => setActive(i),
@@ -1126,6 +1133,13 @@ function StudioInner() {
             </span>
           ) : null}
           {isDemo && <span className="chip shrink-0 border-amber-400/30 bg-amber-400/10 text-amber-200">Demo</span>}
+          <button
+            onClick={() => setAgentsOpen(true)}
+            className="btn-ghost shrink-0 !px-3 !py-2 text-xs"
+            title="Jalankan alur multi-agent (naskah, suara, animasi, tata letak, QC)"
+          >
+            <Brain size={14} /> <span className="hidden sm:inline">Agen</span>
+          </button>
           <button onClick={saveNow} className="btn-ghost shrink-0 !px-3 !py-2 text-xs" disabled={!!busy}>
             <Save size={14} /> <span className="hidden sm:inline">Simpan</span>
           </button>
@@ -1421,7 +1435,7 @@ function StudioInner() {
                         accent={theme.accent}
                         words={lipText || undefined}
                         wordStart={lipStart}
-                        rate={lipRate || settings.voiceRate || 1}
+                        rate={agentLipRate ?? (lipRate || settings.voiceRate || 1)}
                       />
                     ) : (
                       <AvatarAny
@@ -2212,6 +2226,22 @@ function StudioInner() {
       </Modal>
 
       {/* MODAL: ekspor */}
+      <AgentPanel
+        open={agentsOpen}
+        onClose={() => setAgentsOpen(false)}
+        slides={slides}
+        theme={theme}
+        avatar={avatar}
+        settings={settings}
+        brief={sources.map((s) => s.extracted_text || "").join("\n\n")}
+        title={title}
+        onApply={({ slides: next, lipsyncRate }) => {
+          setSlides(next);
+          setActive((i) => Math.min(i, Math.max(0, next.length - 1)));
+          setAgentLipRate(lipsyncRate);
+        }}
+      />
+
       <Modal open={exportModal} onClose={() => !recording && setExportModal(false)} title="Ekspor & bagikan" wide>
         <div className="grid gap-3 sm:grid-cols-2">
           {[

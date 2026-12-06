@@ -39,6 +39,12 @@ type AutoplayOpts = {
   neuralVoice?: string;
   voiceGender?: "male" | "female" | "auto";
   voiceRate?: number;
+  /**
+   * Tempo bibir hasil kalibrasi awal (mis. dari Agen Animasi). Dipakai sampai
+   * audio slide pertama selesai diukur, supaya pratinjau tidak bergerak lebih
+   * lambat/cepat daripada hasil ekspor.
+   */
+  lipRate?: number;
 };
 
 /**
@@ -88,7 +94,7 @@ export function autoplay(canvas: HTMLCanvasElement, opts: AutoplayOpts, cbs: Aut
   let currentNarration = "";
   let spokenText = "";
   /** rate bibir yang sudah dikalibrasi ke durasi audio frasa berjalan */
-  let lipRate = opts.voiceRate ?? (opts.settings as any)?.voiceRate ?? 1;
+  let lipRate = opts.lipRate ?? opts.voiceRate ?? (opts.settings as any)?.voiceRate ?? 1;
   let spokenStart = 0;
   let speechDone = false;
   let spokenElapsed = 0;

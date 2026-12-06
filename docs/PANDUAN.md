@@ -127,3 +127,35 @@ disilangkan mengikuti suku kata yang benar-benar diucapkan.
 - Untuk avatar hasil generator foto yang tidak punya render mulut-terbuka, `patchMouth`
   (`lib/facefx.ts`) menurunkan bibir bawah + dagu secara halus dan mengisi rongga mulut.
   Hasilnya lebih sederhana daripada mouth-swap, tetapi tetap sinkron dengan suku kata.
+
+## Multi-agent produksi
+
+Studio punya lapisan **agen** opsional (tombol **Agen** di header Studio). Tujuannya membagi
+pekerjaan produksi secara eksplisit supaya tidak ada dua bagian yang mengerjakan hal sama
+atau saling menimpa hasil.
+
+| Agen | Menulis (hanya ini) | Tidak pernah menyentuh |
+| --- | --- | --- |
+| Naskah | `narration` (teks voice-over per slide) | durasi, tata letak, suara |
+| Suara | `narrationSeconds` (perkiraan durasi audio) | pemilihan suara, lipsync |
+| Animasi | `lipsync.rate` (tempo bibir) | naskah, durasi slide |
+| Tata Letak | `durations` + `duration_sec` tiap slide | naskah, tempo bibir |
+| Penjaga Kualitas | `findings` (temuan + usul perbaikan) | semua data produksi |
+
+Aturan yang ditegakkan orkestrator (`lib/agents/orchestrator.ts`):
+
+- agen hanya berjalan setelah semua `needs`-nya selesai;
+- `produces` antar agen wajib saling lepas — divalidasi, bukan sekadar konvensi;
+- Penjaga Kualitas hanya memeriksa; perbaikan baru jalan kalau Anda menekan tombolnya;
+- hasil baru masuk ke Studio setelah menekan **Terapkan**.
+
+Uji cepat (tanpa browser):
+
+```bash
+npx esbuild scripts/check-agents.mjs --bundle --platform=node --format=esm --outfile=/tmp/check-agents.mjs --log-level=error
+node /tmp/check-agents.mjs
+```
+
+Skrip itu memverifikasi tidak ada tumpang tindih bidang, tidak ada siklus ketergantungan,
+urutan eksekusi benar, durasi slide tidak memotong narasi, dan pembatalan benar-benar
+menghentikan agen berikutnya.
