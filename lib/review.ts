@@ -12,6 +12,7 @@
  *  - narasi terlalu panjang untuk satu slide (penonton tertinggal),
  *  - slide tanpa poin/tanpa judul,
  *  - teks poin terlalu panjang (terpotong di kartu),
+ *  - durasi lebih pendek daripada narasi (narasi terpotong saat tayang),
  *  - berapa slide memakai gambar, dan berapa yang tanpa visual pendukung,
  *  - estimasi durasi total (untuk perencanaan tayang).
  */
@@ -73,6 +74,19 @@ export function reviewSlides(slides: Slide[], narrations: string[]): ReviewRepor
       }
     }
 
+    // durasi < durasi bicara = narasi terpotong; ini keluhan yang paling sering
+    if (w > 0) {
+      const needSec = Math.max(3, (w / 150) * 60) + 1.4;
+      if (Number(s.duration_sec || 0) + 0.2 < needSec) {
+        findings.push({
+          slide: i,
+          severity: "error",
+          code: "narasi-terpotong",
+          message: `Durasi ${s.duration_sec}s < bicara ±${Math.round(needSec)}s — narasi akan terpotong.`,
+          fix: `Naikkan durasi ke ${Math.ceil(needSec)} detik.`,
+        });
+      }
+    }
     if (Number(s.duration_sec || 0) < 4) {
       findings.push({ slide: i, severity: "warn", code: "durasi-pendek", message: `Durasi ${s.duration_sec}s terlalu singkat untuk dibaca.`, fix: "Naikkan ke minimal 6 detik." });
     }

@@ -213,6 +213,9 @@ const KEY_STOP = new Set([
   "adalah","merupakan","sehingga","sedangkan","terhadap","setiap","sekitar","dalam","dengan","untuk",
   "tumbuhan","manusia","hewan","proses","secara","karena","tetapi","namun","apabila","seperti","antara",
   "their","there","these","those","which","while","about","would","could","should","because","where",
+  // kata umum yang membuat soal terasa kosong: "Apa itu topik?" tidak membantu
+  "bagian","topik","materi","contoh","siswa","murid","pembelajaran","halaman","bab","unit","pelajaran",
+  "belajar","kalimat","jawaban","berikut","tersebut","bahwa","sesuai","penting","beberapa","banyak",
 ]);
 
 /** Kata kerja/imbuhan yang hampir pasti bukan istilah kunci. */
@@ -254,23 +257,44 @@ function questionsFrom(points: BookPoint[], title: string, lang: "id" | "en", ea
   // jadi dipakai pola "Sebutkan benda ..." + ajakan mengamati.
   if (early) return earlyQuestions(points, title, lang);
   const out: BookQuestion[] = [];
+  // Soal dengan kata kunci yang sama akan tampil identik ("Apa itu contoh?"
+  // tiga kali) bila poin-poin memakai istilah serupa. Kata kunci yang sudah
+  // dipakai dicatat, lalu dipilih kandidat berikutnya dari kalimat itu.
+  const used = new Set<string>();
   for (const p of points.slice(0, 3)) {
     const s = p.text;
     // kata terpanjang biasanya istilah inti — dipakai sebagai kata kunci & sasaran soal
-    const key = keyWordOf(s);
+    let key = keyWordOf(s);
+    if (key && used.has(key.toLowerCase())) {
+      const alt = s
+        .split(/\s+/)
+        .map((w) => w.replace(/[^\p{L}\p{N}-]/gu, ""))
+        .filter((w) => w.length >= 5 && !KEY_STOP.has(w.toLowerCase()) && !KEY_VERB.test(w.toLowerCase()) && !used.has(w.toLowerCase()))
+        .sort((a, b) => b.length - a.length)[0];
+      key = alt || key;
+    }
+    if (key) used.add(key.toLowerCase());
     const words = s
       .split(/\s+/)
       .map((w) => w.replace(/[^\p{L}\p{N}]/gu, ""))
       .filter((w) => w.length >= 5 && !KEY_STOP.has(w.toLowerCase()))
       .sort((a, b) => b.length - a.length);
+    // Bila kalimat tidak punya istilah kunci yang layak, jangan bertanya
+    // "Apa itu 'topik'?" — minta siswa menjelaskan kalimatnya sendiri.
+    // Pertanyaan "Apa itu …?" hanya masuk akal bila kalimatnya memang
+    // mendefinisikan istilah tersebut ("Energi adalah …"). Untuk kalimat biasa,
+    // pemahaman diuji dengan "mengapa/bagaimana" atas kalimat itu sendiri.
+    const defines = /\b(adalah|merupakan|ialah|yaitu|is|are|refers to)\b/i.test(s);
+    const question = key && defines
+      ? lang === "id"
+        ? `Apa itu "${key}"? Jelaskan dengan kalimatmu sendiri.`
+        : `What is "${key}"? Explain in your own words.`
+      : lang === "id"
+        ? `Jelaskan dengan bahasamu sendiri: "${truncate(s, 90)}"`
+        : `Explain in your own words: "${truncate(s, 90)}"`;
+    if (out.some((q) => q.question === question)) continue;
     out.push({
-      question: key
-        ? lang === "id"
-          ? `Apa itu "${key}"? Jelaskan dengan kalimatmu sendiri.`
-          : `What is "${key}"? Explain in your own words.`
-        : lang === "id"
-          ? `Jelaskan inti kalimat ini: ${truncate(s, 80)}`
-          : `Explain this in your own words: ${truncate(s, 80)}`,
+      question,
       hint: words.length > 1 ? (lang === "id" ? `Kata kunci: ${words.slice(0, 3).join(", ")}` : `Key words: ${words.slice(0, 3).join(", ")}`) : undefined,
     });
   }

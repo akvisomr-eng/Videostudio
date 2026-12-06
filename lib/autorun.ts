@@ -8,6 +8,8 @@ import { NeuralNarrator, neuralStatus, pickNeuralVoice } from "./ttsNeural";
 import { calibrateRate } from "./viseme";
 import { aspectSize, type AvatarConfig, type DeckSettings, type Slide, type Theme } from "./types";
 import { animatedSlide } from "./book/compose";
+import { shouldAdvance, isVoiceDead } from "./playback";
+import { expectedSpeechMs } from "./agents/media";
 
 export type AutoplayCallbacks = {
   onSlide?: (index: number) => void;
@@ -130,6 +132,14 @@ export function autoplay(canvas: HTMLCanvasElement, opts: AutoplayOpts, cbs: Aut
   let lipRate = opts.lipRate ?? opts.voiceRate ?? (opts.settings as any)?.voiceRate ?? 1;
   let spokenStart = 0;
   let speechDone = false;
+  /**
+   * true bila mesin suara sudah menyelesaikan narasi slide TANPA benar-benar
+   * berbunyi (server suara mati, suara peramban menolak, atau teks kosong
+   * setelah normalisasi). Hanya dalam kondisi itu slide boleh berganti lebih
+   * cepat; kalau suara sedang berbunyi, slide WAJIB menunggu sampai selesai —
+   * dulu tidak ada pembeda ini sehingga narasi panjang bisa terpotong.
+   */
+  let voiceDead = false;
   let spokenElapsed = 0;
   let lastTick = performance.now();
 
@@ -179,7 +189,10 @@ export function autoplay(canvas: HTMLCanvasElement, opts: AutoplayOpts, cbs: Aut
   function speakText(text: string) {
     if (!canVoice() || !text) return;
     const cbsSpeech: any = {
-      onStart: () => cbs.onTalking?.(true),
+      onStart: () => {
+        if (!canVoice()) voiceDead = true;
+        cbs.onTalking?.(true);
+      },
       onChunk: (chunk: string) => {
         // lipsync mengikuti frasa yang benar-benar sedang diucapkan
         spokenText = chunk;
@@ -189,6 +202,13 @@ export function autoplay(canvas: HTMLCanvasElement, opts: AutoplayOpts, cbs: Aut
         speechDone = true;
         spokenText = "";
         cbs.onTalking?.(false);
+        // Durasi slide tidak pernah lebih pendek daripada perkiraan bicara,
+        // jadi jika mesin suara "selesai" jauh lebih awal, berarti ia tidak
+        // benar-benar bersuara. Slide tetap menunggu estimasi, bukan langsung
+        // melompat.
+        const expected = expectedSpeechMs(normalizeForSpeech(currentNarration, lang));
+        const elapsed = performance.now() - slideStart - pausedElapsed;
+        voiceDead = isVoiceDead(expected, elapsed);
       },
       onSpeak: (info: { text: string; duration: number; rate: number }) => {
         spokenText = info.text;
@@ -215,6 +235,7 @@ export function autoplay(canvas: HTMLCanvasElement, opts: AutoplayOpts, cbs: Aut
           return;
         }
         speechDone = true;
+        voiceDead = true;
         cbs.onTalking?.(false);
         cbs.onVoice?.({
           name: "suara gagal diputar",
@@ -238,6 +259,7 @@ export function autoplay(canvas: HTMLCanvasElement, opts: AutoplayOpts, cbs: Aut
     pausedElapsed = 0;
     currentNarration = narrations[i] || "";
     speechDone = false;
+    voiceDead = false;
     spokenElapsed = 0;
     cbs.onSlide?.(i);
     cbs.onNarration?.(currentNarration, i);
@@ -254,6 +276,7 @@ export function autoplay(canvas: HTMLCanvasElement, opts: AutoplayOpts, cbs: Aut
     } else {
       cbs.onTalking?.(true);
       speechDone = true; // tanpa suara: cukup timer
+      voiceDead = true;
     }
   }
 
@@ -266,7 +289,15 @@ export function autoplay(canvas: HTMLCanvasElement, opts: AutoplayOpts, cbs: Aut
       spokenElapsed = elapsed;
       const p = Math.min(1, elapsed / Math.max(1000, slideDuration));
 
-      if (elapsed >= slideDuration && (speechDone || elapsed >= slideDuration + 4000)) {
+      // satu sumber aturan: lib/playback.ts (diuji terpisah)
+      if (
+        shouldAdvance({
+          elapsed,
+          slideDuration,
+          speechDone,
+          voiceDead,
+        }).next
+      ) {
         if (slideIdx >= opts.slides.length - 1) {
           if (opts.loop) {
             beginSlide(0);

@@ -17,6 +17,7 @@ import {
 import { SlideCanvas } from "@/components/SlideCanvas";
 import { BookPageView } from "@/components/BookPageView";
 import { autoplay } from "@/lib/autorun";
+import { preloadBookImages } from "@/lib/book/compose";
 import { preloadPixarAvatar } from "@/lib/pixar";
 import { neuralStatus } from "@/lib/ttsNeural";
 import { Narrator } from "@/lib/speech";
@@ -133,6 +134,10 @@ export function BookReader({
       indexRef.current = i;
       cv.width = 1280;
       cv.height = 720;
+      // Gambar halaman dimuat lebih dulu: `autoplay` menggambar frame pertama
+      // secara sinkron, jadi tanpa ini halaman bergambar tampil kosong (dan
+      // gerakan Ken Burns baru mulai setelah setengah video).
+      preloadBookImages({ ...book, pages: current ? [current.p] : [] } as typeof book);
       handleRef.current = autoplay(
         cv,
         {
@@ -178,7 +183,7 @@ export function BookReader({
       );
       setPlaying(true);
     },
-    [autoAdvance, book.avatar, book.theme, book.title, deck, push, settings, stop, total]
+    [autoAdvance, book, current, deck, push, settings, stop, total]
   );
 
   // hentikan pemutaran saat halaman diganti manual

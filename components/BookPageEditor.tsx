@@ -73,8 +73,13 @@ export function BookPageEditor({
   );
   const slide = useMemo(() => composeSlide(draft, index), [draft, index]);
 
-  // perkiraan durasi dari panjang narasi (dipakai bila guru mengubah naskah)
-  const autoSec = useMemo(() => estimateSpeechDuration(page.narration, book.language), [page.narration, book.language]);
+  // Perkiraan durasi dari panjang narasi + jeda. `estimateSpeechDuration` sudah
+  // memuat jeda 2 detik; ditambah 1,4 detik ekor supaya angka di editor sama
+  // dengan yang dipakai agen dan pemutaran (tidak ada dua kebenaran).
+  const autoSec = useMemo(
+    () => Math.max(6, Math.ceil(estimateSpeechDuration(page.narration, book.language) + 1.4)),
+    [page.narration, book.language]
+  );
 
   useEffect(() => {
     setImgUrl(page.image?.url || "");
@@ -424,7 +429,7 @@ export function BookPageEditor({
                     className="text-brand-300 hover:text-brand-200"
                     title="Selaraskan durasi halaman dengan panjang naskah"
                   >
-                    <AlignLeft size={10} className="mr-1 inline" /> samakan durasi
+                    <AlignLeft size={10} className="mr-1 inline" /> samakan ke {autoSec}s
                   </button>
                   <span className="text-slate-600">·</span>
                   <span className="text-slate-500">durasi halaman: {page.durationSec}s</span>

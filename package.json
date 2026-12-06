@@ -2,12 +2,14 @@
   "name": "videostudio",
   "version": "1.0.0",
   "private": true,
-  "description": "Videostudio \u2014 Studio presentasi & avatar ilustrasi bergerak untuk LSI Enterprise",
+  "description": "Videostudio — Studio presentasi & avatar ilustrasi bergerak untuk LSI Enterprise",
   "scripts": {
     "dev": "next dev -H 0.0.0.0 -p 3000",
     "build": "NEXT_DIST_DIR=.next-build next build",
     "start": "NEXT_DIST_DIR=.next-build next start -H 0.0.0.0 -p 3000",
-    "lint": "next lint"
+    "lint": "next lint",
+    "check:agents": "npx esbuild scripts/check-agents.mjs --bundle --platform=node --format=esm --outfile=.next-build/check-agents.mjs --log-level=error && node .next-build/check-agents.mjs",
+    "check:book": "npx esbuild scripts/check-book-agents.mjs --bundle --platform=node --format=esm --outfile=.next-build/check-book.mjs --log-level=error && node .next-build/check-book.mjs"
   },
   "dependencies": {
     "@supabase/ssr": "^0.5.2",

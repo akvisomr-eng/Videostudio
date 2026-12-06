@@ -17,6 +17,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import clsx from "clsx";
 import {
   ArrowLeft,
+  Bot,
   BookOpen,
   CheckCircle2,
   Clock,
@@ -37,6 +38,7 @@ import {
 } from "lucide-react";
 import { BookReader } from "@/components/BookReader";
 import { BookPageEditor } from "@/components/BookPageEditor";
+import { BookAgentsPanel } from "@/components/BookAgentsPanel";
 import { Progress, Spinner, useToast } from "@/components/ui";
 import { composeBook, composeSlide, preloadBookImages } from "@/lib/book/compose";
 import { renderPagePng } from "@/lib/book/render";
@@ -45,6 +47,7 @@ import { buildTeachingPackage, parseBookJson } from "@/lib/book/package";
 import { BOOK_KIND_LABEL, type Book, type BookPage, type BookRevision } from "@/lib/book/types";
 import { saveActiveBook } from "@/lib/book/store";
 import { estimateSpeechDuration } from "@/lib/book/timing";
+import { narrationForPage, isEarlyLevel } from "@/lib/book/narrate";
 
 type Busy = { label: string; p: number } | null;
 
@@ -54,6 +57,7 @@ export function BookStudio({ initial, onExit }: { initial: Book; onExit: () => v
   const [selected, setSelected] = useState(0);
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState<Busy>(null);
+  const [agentsOpen, setAgentsOpen] = useState(false);
   const history = useRef<Book[]>([]);
   const fileRef = useRef<HTMLInputElement | null>(null);
 
@@ -68,12 +72,30 @@ export function BookStudio({ initial, onExit }: { initial: Book; onExit: () => v
     setDirty(true);
   }, [book]);
 
+  /**
+   * Terapkan suntingan. Dua hal dijaga otomatis:
+   *  1. Naskah ditulis ulang dari isi halaman bila guru tidak sedang menyunting
+   *     naskah itu sendiri — dulu poin yang ditambah bisa tidak ikut dinarasikan.
+   *  2. Durasi slide diselaraskan dengan panjang naskah (minimal sama dengan
+   *     durasi yang dipilih guru), sehingga teks/suara tidak pernah terpotong.
+   */
   function patchPage(index: number, patch: Partial<BookPage>) {
     const pages = book.pages.map((p, i) => {
       if (i !== index) return p;
-      const merged: BookPage = { ...p, ...patch };
-      // naskah ikut menyesuaikan bila poin/judul berubah DAN guru tidak menulis
-      // naskah manual — menjaga video tetap sesuai teks yang terlihat.
+      let merged: BookPage = { ...p, ...patch };
+
+      const contentChanged = ["title", "subtitle", "points", "questions", "body"].some((k) => k in patch);
+      const narrationEdited = "narration" in patch;
+
+      if (contentChanged && !narrationEdited) {
+        merged = { ...merged, narration: narrationForPage(merged, book.language, isEarlyLevel(book.level)) };
+      }
+      if (contentChanged || narrationEdited) {
+        const need = estimateSpeechDuration(merged.narration, book.language);
+        // jangan pernah memendekkan durasi yang sengaja dipilih guru
+        const floor = narrationEdited ? merged.durationSec : p.durationSec;
+        merged = { ...merged, durationSec: Math.max(need, Math.min(floor, need + 4)) };
+      }
       return merged;
     });
     snapshot(composeBook({ ...book, pages }));
@@ -260,6 +282,13 @@ export function BookStudio({ initial, onExit }: { initial: Book; onExit: () => v
         </div>
 
         <div className="ml-auto flex flex-wrap items-center gap-1.5">
+          <button
+            onClick={() => setAgentsOpen((v) => !v)}
+            className={clsx("!px-2.5 !py-1.5 text-[11px]", agentsOpen ? "btn-primary" : "btn-ghost")}
+            title="Jalankan agen buku: naskah, scene, suara, sinkron, penjaga"
+          >
+            <Bot size={13} /> Agen
+          </button>
           <button onClick={undo} disabled={!history.current.length} className="btn-ghost !px-2 !py-1.5 text-[11px] disabled:opacity-30" title="Batalkan perubahan terakhir">
             <Undo2 size={13} />
           </button>
@@ -323,6 +352,18 @@ export function BookStudio({ initial, onExit }: { initial: Book; onExit: () => v
           </p>
           <Progress value={Math.round(busy.p * 100)} className="mt-1.5" />
         </div>
+      )}
+
+      {agentsOpen && (
+        <BookAgentsPanel
+          book={book}
+          onApply={(next) => {
+            // hasil agen = suntingan, jadi bisa dibatalkan dengan Undo
+            snapshot(composeBook(next));
+            setSelected((i) => Math.min(i, Math.max(0, next.pages.length - 1)));
+          }}
+          onClose={() => setAgentsOpen(false)}
+        />
       )}
 
       <div className="grid gap-3 lg:grid-cols-[240px_1fr]">

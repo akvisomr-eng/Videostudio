@@ -1,0 +1,179 @@
+/**
+ * Uji multi-agen BUKU + aturan pergantian slide, tanpa browser.
+ *
+ * Fokus: keluhan utama "teks, suara, atau video terpotong" saat membuat buku
+ * pelajaran video. Yang diperiksa:
+ *
+ *  1. aturan ganti slide (lib/playback.ts) di semua kondisi suara,
+ *  2. generator → agen buku: durasi selalu ≥ durasi bicara + jeda,
+ *  3. naskah tidak pernah lebih panjang dari batas jenjang,
+ *  4. halaman padat dipecah pada batas poin/soal (kalimat utuh),
+ *  5. naskah guru tidak ditimpa, halaman tersembunyi tidak diusik,
+ *  6. halaman latihan dengan banyak soal dipecah tanpa kehilangan soal.
+ *
+ * Pakai (dari akar repo):
+ *   npx esbuild scripts/check-book-agents.mjs --bundle --platform=node \
+ *     --format=esm --outfile=/tmp/check-book.mjs && node /tmp/check-book.mjs
+ */
+
+import { generateBook } from "../lib/book/generate.ts";
+import { runBookAgents, splitPage, packPoints, findingCounts } from "../lib/agents/book.ts";
+import { narrationForPage } from "../lib/book/narrate.ts";
+import { speechSeconds, estimateSpeechDuration } from "../lib/book/timing.ts";
+import { shouldAdvance, isVoiceDead } from "../lib/playback.ts";
+
+let failed = 0;
+const ok = (cond, label, extra = "") => {
+  if (cond) console.log(`  ok   ${label}`);
+  else {
+    failed += 1;
+    console.log(`  GAGAL ${label}${extra ? ` — ${extra}` : ""}`);
+  }
+};
+
+const theme = { preset: "aurora", accent: "#12cf90", background: "#0b1220", font: "Inter" };
+const avatar = { preset: "pixar:guru-tk", illustration: true, expression: "warm" };
+const opts = (o = {}) => ({ theme, avatar, language: "id", title: "Materi Uji", ...o });
+const words = (s) => (s || "").split(/\s+/).filter(Boolean).length;
+
+const SRC = Array.from(
+  { length: 9 },
+  (_, i) =>
+    `Paragraf ${i + 1} menjelaskan bagian materi dengan beberapa kalimat pendek agar mudah diikuti siswa. ` +
+    `Setiap kalimat punya satu gagasan utama yang jelas dan contoh yang dekat dengan kehidupan sehari-hari.`
+).join("\n");
+
+/* ------------------------------------------------------------------ */
+console.log("1. Aturan pergantian slide (playback)");
+ok(shouldAdvance({ elapsed: 1000, slideDuration: 5000, speechDone: false, voiceDead: false }).next === false, "belum waktunya → tunggu");
+ok(shouldAdvance({ elapsed: 5000, slideDuration: 5000, speechDone: false, voiceDead: false }).next === false, "suara masih jalan → tunggu");
+ok(shouldAdvance({ elapsed: 5200, slideDuration: 5000, speechDone: true, voiceDead: false }).next === true, "suara selesai → lanjut");
+ok(shouldAdvance({ elapsed: 5200, slideDuration: 5000, speechDone: true, voiceDead: true }).next === true, "suara mati → lanjut");
+ok(shouldAdvance({ elapsed: 9100, slideDuration: 5000, speechDone: false, voiceDead: false }).next === true, "batas keras → lanjut");
+ok(isVoiceDead(8000, 1000) && !isVoiceDead(8000, 5000) && !isVoiceDead(800, 100), "deteksi suara mati tidak salah tuduh");
+
+/* ------------------------------------------------------------------ */
+console.log("2. Generator + agen buku pada semua jenjang");
+for (const level of ["TK", "SD kelas 1-3", "SD kelas 4-6", "SMP", "SMA"]) {
+  const book = generateBook(SRC, opts({ level }));
+  const res = runBookAgents(book);
+  const shown = res.book.pages.filter((p) => !p.hidden);
+  const early = level === "TK" || level === "SD kelas 1-3";
+  const limit = early ? 42 : 62;
+  const cut = shown.filter((p) => p.durationSec + 0.2 < speechSeconds(p.narration));
+  const long = shown.filter((p) => words(p.narration) > limit);
+  ok(cut.length === 0, `${level}: ${shown.length} halaman, durasi ≥ bicara`);
+  ok(long.length === 0, `${level}: naskah ≤ ${limit} kata`);
+  ok(shown.every((p) => p.slide && p.slide.duration_sec === p.durationSec), `${level}: slide selaras durasi`);
+}
+
+/* ------------------------------------------------------------------ */
+console.log("3. Naskah mengikuti isi halaman");
+{
+  const book = generateBook(SRC, opts({ level: "SMP" }));
+  const page = book.pages.find((p) => p.kind === "materi");
+  page.points = [{ text: "Poin baru yang belum pernah ada di naskah lama sama sekali." }, ...page.points.slice(1)];
+  const res = runBookAgents(book);
+  ok(res.book.pages.some((p) => p.narration.includes("Poin baru")), "naskah usang ditulis ulang dari poin baru");
+}
+{
+  const book = generateBook(SRC, opts({ level: "SMP" }));
+  const page = book.pages.find((p) => p.kind === "materi");
+  page.narration = `Naskah khusus guru. ${page.points.map((p) => p.text).join(" ")}`;
+  page.durationSec = 999;
+  const after = runBookAgents(book).book.pages.find((p) => p.id === page.id);
+  ok(after.narration.startsWith("Naskah khusus guru."), "naskah suntingan guru tidak ditimpa");
+  ok(after.durationSec === 999, "durasi panjang pilihan guru tidak dipendekkan");
+}
+{
+  const book = generateBook(SRC, opts({ level: "SD kelas 4-6" }));
+  const page = book.pages.find((p) => p.kind === "materi");
+  page.narration = "";
+  page.points = [];
+  const after = runBookAgents(book).book.pages.find((p) => p.id === page.id);
+  ok(words(after.narration) > 0, "halaman tanpa naskah diberi naskah (tidak bisu)");
+}
+
+/* ------------------------------------------------------------------ */
+console.log("4. Pemecahan scene");
+{
+  const book = generateBook(SRC, opts({ level: "SD kelas 4-6" }));
+  const page = book.pages.find((p) => p.kind === "materi");
+  const dense = {
+    ...page,
+    points: Array.from({ length: 7 }, (_, i) => ({ text: `Poin nomor ${i + 1} menjelaskan satu gagasan dengan cukup panjang.` })),
+    narration: "",
+  };
+  const parts = splitPage(dense, { maxWords: 40, maxSeconds: 20, lang: "id" }, 3);
+  ok(parts.length >= 2, `7 poin → ${parts.length} scene`);
+  ok(parts.every((p) => p.points.length <= 3), "tiap scene ≤ 3 poin");
+  ok(parts.every((p) => /[.!?]$/.test(p.narration.trim())), "tiap naskah scene berakhir dengan kalimat utuh");
+  ok(new Set(parts.map((p) => p.id)).size === parts.length, "id scene unik");
+  const groups = packPoints(dense.points, 4, 25, 12, "id");
+  ok(groups.every((g) => g.reduce((n, p) => n + words(p.text), 0) <= 25 || g.length === 1), "pengelompokan menghormati batas kata");
+}
+{
+  const book = generateBook(SRC, opts({ level: "SMA" }));
+  const lat = book.pages.find((p) => p.kind === "latihan");
+  lat.questions = Array.from({ length: 9 }, (_, i) => ({ question: `Pertanyaan nomor ${i + 1} tentang materi yang baru dipelajari?` }));
+  const res = runBookAgents(book);
+  const lats = res.book.pages.filter((p) => p.kind === "latihan");
+  ok(lats.length >= 2, `latihan 9 soal → ${lats.length} halaman`);
+  ok(lats.reduce((n, p) => n + p.questions.length, 0) === 9, "tidak ada soal yang hilang");
+  ok(lats.every((p) => p.questions.every((q) => /\?$/.test(q.question))), "soal tetap utuh");
+}
+
+/* ------------------------------------------------------------------ */
+console.log("5. Temuan agen bisa diperbaiki");
+{
+  const book = generateBook(SRC, opts({ level: "SMP" }));
+  const page = book.pages.find((p) => p.kind === "materi");
+  page.durationSec = 2;
+  const res = runBookAgents(book);
+  const after = res.book.pages.find((p) => p.id === page.id);
+  ok(after.durationSec >= 6 && after.durationSec + 0.2 >= speechSeconds(after.narration), "durasi 2 detik otomatis diselaraskan sebelum penjaga");
+}
+{
+  const book = generateBook(SRC, opts({ level: "SMP" }));
+  const lat = book.pages.find((p) => p.kind === "latihan");
+  lat.questions = [];
+  const res = runBookAgents(book);
+  const counts = findingCounts(res.findings);
+  ok(counts.masalah > 0, `penjaga menemukan masalah (${JSON.stringify(counts)})`);
+  const fixable = res.findings.find((f) => f.fix);
+  ok(!!fixable, "ada temuan dengan perbaikan otomatis");
+  if (fixable) {
+    const fixed = fixable.fix(res.book);
+    const again = runBookAgents(fixed, { autoSplit: false });
+    ok(findingCounts(again.findings).masalah <= counts.masalah, "setelah perbaikan, masalah tidak bertambah");
+  }
+}
+
+/* ------------------------------------------------------------------ */
+console.log("6. Halaman tersembunyi & dokumen pendek");
+{
+  const book = generateBook(SRC, opts({ level: "SMP" }));
+  const page = book.pages.find((p) => p.kind === "materi");
+  page.hidden = true;
+  page.narration = "";
+  page.durationSec = 1;
+  const after = runBookAgents(book).book.pages.find((p) => p.id === page.id);
+  ok(after.narration === "" && after.durationSec === 1, "halaman hidden tidak diusik");
+}
+{
+  const res = runBookAgents(generateBook("Air.", opts({ level: "TK" })));
+  ok(res.book.pages.length >= 2, `dokumen 1 kata tetap jadi buku (${res.book.pages.length} halaman)`);
+  ok(res.book.pages.every((p) => p.hidden || p.durationSec >= 6), "durasi minimum 6 detik");
+}
+
+/* ------------------------------------------------------------------ */
+console.log("7. Konsistensi aturan naskah");
+{
+  const page = { kind: "materi", title: "Daur Air", points: [{ text: "Air menguap karena panas matahari." }], body: [], questions: [] };
+  const earlyNarr = narrationForPage(page, "id", true);
+  ok(earlyNarr.length > 0 && earlyNarr === narrationForPage(page, "id", true), "naskah deterministik");
+  ok(estimateSpeechDuration(" ") >= 6, "naskah pendek tetap punya durasi aman");
+}
+
+console.log(failed ? `\n${failed} GAGAL` : "\nsemua lulus");
+process.exit(failed ? 1 : 0);

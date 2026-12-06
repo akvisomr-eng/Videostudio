@@ -633,6 +633,25 @@ function StudioInner() {
     }
   }
 
+  /**
+   * Samakan durasi slide dengan panjang narasi + 1,4 detik jeda. Ini satu-satunya
+   * tombol "sesuaikan durasi"; perhitungannya sama dengan agen Tata Letak supaya
+   * angka di editor, hasil agen, dan hasil rekaman selalu identik.
+   */
+  function matchNarrationDuration(index: number) {
+    const slide = slides[index];
+    if (!slide) return;
+    const narration = narrationFor(slide, index);
+    const need = narration ? Math.ceil(speechDuration(narration) + 1.4) : (slide.duration_sec || 6);
+    patchSlide(index, { duration_sec: Math.max(6, need) });
+  }
+
+  /** Naskah yang benar-benar diucapkan: catatan pembicara bila ada, jika tidak hasil generator. */
+  function narrationFor(slide: Slide, index: number) {
+    const notes = (slide.notes || "").trim();
+    return notes.length >= 40 ? notes : slideNarration(slide, index, slides.length, settings.language);
+  }
+
   function regenerateNarration() {
     const updated = slides.map((s, i) => ({
       ...s,
@@ -2109,7 +2128,7 @@ function StudioInner() {
                       <span className="text-[10px] text-slate-500">detik</span>
                     </div>
                     <button
-                      onClick={() => patchSlide(active, { duration_sec: Math.max(6, Math.round(speechDuration(slideNarration(activeSlide, active, slides.length, settings.language)))) })}
+                      onClick={() => matchNarrationDuration(active)}
                       className="chip hover:border-brand-500/40 hover:text-brand-200"
                       title="Sesuaikan durasi dengan panjang narasi"
                     >

@@ -131,6 +131,10 @@ const FAQ = [
     a: "Ya. Di /buku pilih jenjang TK/PAUD: halaman dibatasi 3 poin dengan narasi ±40 kata, sampul dan penutup bergaya ajakan anak, serta soal latihan yang bisa dijawab dengan menunjuk benda di sekitar — bukan pertanyaan “Apa itu …?”.",
   },
   {
+    q: "Bagaimana buku video memastikan suara tidak terpotong?",
+    a: "Durasi setiap halaman selalu dihitung ulang dari panjang naskah: durasi bicara + jeda antar kalimat + 1,4 detik. Halaman yang terlalu padat dipecah oleh agen Scene pada batas poin atau soal, jadi tidak ada kalimat yang terputus di tengah. Di Studio buku, tombol Agen menampilkan temuan dan perbaikan yang bisa Anda terapkan sendiri.",
+  },
+  {
     q: "Bisakah hasilnya diedit di PowerPoint?",
     a: "Ekspor .pptx menghasilkan tiap slide sebagai gambar resolusi tinggi plus catatan pembicara di panel notes, sehingga bisa langsung dipresentasikan atau ditambahi anotasi.",
   },

@@ -145,6 +145,34 @@ Tombol **uji dengar** memutar narasi halaman ini saja. Bila server suara tidak
 bisa dihubungi, narasi otomatis dialihkan ke suara peramban — tidak lagi diam
 tanpa penjelasan.
 
+### Agen buku (otomatis, bisa dibatalkan)
+
+Tombol **Agen** di Studio buku menjalankan lima agen yang benar-benar bekerja,
+bukan sekadar label:
+
+| Agen | Tugas |
+| --- | --- |
+| Naskah | menulis ulang naskah yang kosong/usang dari judul + poin + soal |
+| Scene | memecah halaman padat pada **batas poin atau soal** — kalimat tidak pernah dipotong |
+| Suara | menghitung durasi bicara nyata tiap naskah |
+| Sinkron | menetapkan durasi halaman = bicara + jeda (1,4 detik), tidak pernah lebih pendek |
+| Penjaga | memeriksa teks/suara/video terpotong, memberi temuan + tombol perbaikan |
+
+Agen tidak pernah mengubah buku diam-diam: hasilnya tampil sebagai temuan, dan
+guru menekan **Terapkan** (satu per temuan atau sekaligus). Semua perubahan bisa
+dibatalkan dengan **Undo**. Naskah yang sengaja disunting guru tidak ditimpa.
+
+Aturan anti-potong yang dipakai seluruh aplikasi:
+
+- durasi halaman/slide = `max(durasi minimum, durasi bicara + jeda antar kalimat + 1,4 detik)`;
+- naskah dibatasi 62 kata (42 kata untuk TK/kelas awal) dan dipotong di **batas kalimat**;
+- slide hanya berganti lebih cepat dari jadwal bila suaranya memang tidak ada —
+  bila mesin suara berhenti jauh lebih awal dari perkiraan, itu dianggap gagal
+  bersuara, bukan "selesai", sehingga narasi tidak dilompati.
+
+Uji otomatis: `npx esbuild scripts/check-book-agents.mjs --bundle --platform=node --format=esm --outfile=/tmp/check-book.mjs && node /tmp/check-book.mjs`
+(atau `scripts/check-agents.mjs` untuk alur presentasi Studio).
+
 ## 8. Tinjauan kualitas (Studio)
 
 Tombol **Tinjau** di Studio memeriksa slide sebelum direkam: judul kosong,
