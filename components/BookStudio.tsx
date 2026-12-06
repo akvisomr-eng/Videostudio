@@ -71,6 +71,7 @@ export function BookStudio({ initial, onExit }: { initial: Book; onExit: () => v
   const savedRef = useRef<Book>(initial);
   const fileRef = useRef<HTMLInputElement | null>(null);
   const [collapsedChapters, setCollapsedChapters] = useState<string[]>([]);
+  const [plusKind, setPlusKind] = useState<BookPage["kind"]>("materi");
 
   // gambar dimuat lebih dulu supaya pratinjau tidak berkedip kosong
   useEffect(() => {
@@ -381,16 +382,28 @@ export function BookStudio({ initial, onExit }: { initial: Book; onExit: () => v
           <button onClick={undo} disabled={!history.current.length} className="btn-ghost !px-2 !py-1.5 text-[11px] disabled:opacity-30" title="Batalkan perubahan terakhir">
             <Undo2 size={13} />
           </button>
-          <button
-            onClick={() => addPage("materi")}
-            className="btn-ghost !px-2.5 !py-1.5 text-[11px]"
-            title="Tambah halaman materi setelah halaman terpilih"
-          >
-            <Plus size={13} /> Materi
-          </button>
-          <button onClick={() => addPage("latihan")} className="btn-ghost !px-2.5 !py-1.5 text-[11px]">
-            <ListOrdered size={13} /> Latihan
-          </button>
+          {/* tambah halaman: semua jenis, bukan hanya materi/latihan */}
+          <div className="flex items-center gap-0.5 rounded-lg border border-white/10 p-0.5">
+            <button
+              onClick={() => addPage(plusKind)}
+              className="flex items-center gap-1 rounded-md px-2 py-1 text-[11px] text-slate-200 hover:bg-white/5"
+              title={`Tambah halaman ${BOOK_KIND_LABEL[plusKind]} setelah halaman terpilih`}
+            >
+              <Plus size={13} /> Tambah {BOOK_KIND_LABEL[plusKind].toLowerCase()}
+            </button>
+            <select
+              value={plusKind}
+              onChange={(e) => setPlusKind(e.target.value as BookPage["kind"])}
+              className="rounded-md border border-white/10 bg-ink-950 px-1 py-1 text-[10px] text-slate-300"
+              title="Jenis halaman baru"
+            >
+              {(Object.keys(BOOK_KIND_LABEL) as BookPage["kind"][]).map((k) => (
+                <option key={k} value={k}>
+                  {BOOK_KIND_LABEL[k]}
+                </option>
+              ))}
+            </select>
+          </div>
           <button
             onClick={() => fileRef.current?.click()}
             className="btn-ghost !px-2.5 !py-1.5 text-[11px]"
