@@ -145,6 +145,32 @@ Tombol **uji dengar** memutar narasi halaman ini saja. Bila server suara tidak
 bisa dihubungi, narasi otomatis dialihkan ke suara peramban — tidak lagi diam
 tanpa penjelasan.
 
+### Menyunting struktur buku
+Di **Studio buku**, kolom kiri adalah struktur buku:
+
+- **Klik halaman** untuk mengeditnya di panel kanan.
+- Arahkan kursor ke halaman → muncul tombol **naik, turun, duplikat, sembunyikan,
+  edit, hapus**. Semuanya juga tersedia sebagai tombol berlabel di kepala panel
+  editor (Naik / Turun / Duplikat / Sembunyikan / Hapus).
+- **Per bab**: klik judul bab untuk melipat/membuka, ikon **+** menambah halaman
+  langsung di akhir bab itu.
+- Ubah **Bab** dan **Jenis halaman** langsung di kepala editor (keduanya
+  memengaruhi daftar isi, tata letak, dan saran narasi).
+- **Hapus** meminta konfirmasi; pembatalan tersedia lewat tombol **Undo** di
+  bilah atas. Buku selalu menyisakan minimal dua halaman (sampul & penutup).
+
+### Mengedit naskah avatar
+Naskah ada di tab pertama editor halaman, **Naskah**:
+
+- Tulis bebas — naskah inilah yang diucapkan avatar dan menjadi subtitle.
+- Penanda **“naskah Anda (tidak ditimpa otomatis)”** muncul setelah Anda
+  menyunting. Sebelum ini, mengubah judul/poin akan menghasilkan ulang naskah
+  dan menghapus tulisan guru; sekarang tulisan Anda dipertahankan.
+- **buat ulang dari isi** menghasilkan naskah baru dari judul, paragraf, dan
+  poin halaman (dengan konfirmasi karena mengganti tulisan Anda).
+- **samakan ke Ns** menyelaraskan durasi halaman dengan panjang naskah; tombol
+  −/+ tetap tersedia bila ingin menyesuaikan sendiri.
+
 ### Buku interaktif (gambar yang bisa disentuh)
 
 Halaman buku bisa dibuat interaktif: siswa menyentuh bagian gambar (misalnya

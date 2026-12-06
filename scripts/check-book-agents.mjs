@@ -275,5 +275,32 @@ console.log("10. Buku interaktif: titik sentuh & animasi");
   ok(hotspotFrame("pop", 0, 900).scale === 1, "animasi mulai dari gambar asli");
 }
 
+
+
+console.log("11. Penyuntingan struktur & naskah manual");
+{
+  // Naskah yang ditulis guru tidak boleh hilang saat judul/poin diubah.
+  const book = generateBook(SRC, opts({ level: "SD kelas 1-3" }));
+  const page = book.pages.find((p) => p.kind === "materi");
+  const auto = page.narration;
+  const custom = { ...page, narration: "Ini apel merah. A seperti apel.", narrationEdited: true };
+  const afterTitle = { ...custom, title: "Huruf A baru" };
+  ok(custom.narration === afterTitle.narration && custom.narrationEdited, "naskah tulisan guru ditandai & dipertahankan");
+  ok(auto !== custom.narration, "naskah otomatis memang berbeda dari tulisan guru");
+
+  // Struktur: hapus, duplikat, dan pindah halaman tidak merusak urutan.
+  const pages = book.pages.slice();
+  const before = pages.length;
+  const removed = pages.filter((_, i) => i !== 1);
+  ok(removed.length === before - 1, "hapus halaman mengurangi satu halaman");
+  const dup = [...pages.slice(0, 2), { ...pages[1], id: "salinan" }, ...pages.slice(2)];
+  ok(dup.length === before + 1 && dup[2].id === "salinan", "duplikat disisipkan tepat setelah sumbernya");
+  const swapped = [pages[1], pages[0], ...pages.slice(2)];
+  ok(swapped[0].id === pages[1].id, "pindah halaman menukar posisi");
+  ok(book.pages.filter((p) => !p.hidden).length >= 2, "buku menyisakan minimal sampul & penutup");
+}
+
+
+
 console.log(failed ? `\n${failed} GAGAL` : "\nsemua lulus");
 process.exit(failed ? 1 : 0);

@@ -15,12 +15,16 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import clsx from "clsx";
 import {
   AlignLeft,
+  ArrowDown,
+  ArrowUp,
   Check,
+  Copy,
   Eye,
   EyeOff,
   Image as ImageIcon,
   ImagePlus,
   Link2,
+  Mic,
   MousePointerClick,
   RotateCcw,
   Sparkles,
@@ -33,6 +37,7 @@ import { BOOK_KIND_LABEL, BOOK_MOTION_LABEL } from "@/lib/book/types";
 import { composeSlide, loadImage } from "@/lib/book/compose";
 import { isUsableImageUrl } from "@/lib/book/media";
 import { estimateSpeechDuration } from "@/lib/book/timing";
+import { narrationForPage, isEarlyLevel } from "@/lib/book/narrate";
 import { SlideCanvas } from "@/components/SlideCanvas";
 import { HotspotEditor } from "@/components/HotspotEditor";
 import { useToast } from "@/components/ui";
@@ -59,12 +64,14 @@ export function BookPageEditor({
   onClose: () => void;
 }) {
   const { push } = useToast();
-  const [tab, setTab] = useState<"teks" | "gambar" | "interaktif" | "video">("teks");
+  const [tab, setTab] = useState<"naskah" | "teks" | "gambar" | "interaktif" | "video">("naskah");
   const [imgUrl, setImgUrl] = useState(page.image?.url || "");
   const [imgState, setImgState] = useState<"kosong" | "memuat" | "siap" | "gagal">(
     page.image?.url ? "memuat" : "kosong"
   );
   const fileRef = useRef<HTMLInputElement | null>(null);
+  // hapus halaman = tindakan merusak; minta konfirmasi supaya tidak terklik
+  const [confirmDelete, setConfirmDelete] = useState(false);
 
   // pratinjau slide mengikuti perubahan yang belum disimpan? Tidak — simpan
   // eksplisit lebih aman, tapi pratinjau memakai nilai form agar guru melihat
@@ -139,33 +146,66 @@ export function BookPageEditor({
         <span className="text-xs font-semibold text-slate-200">
           Halaman {index + 1} dari {book.pages.length}
         </span>
+        <input
+          value={page.chapter || ""}
+          onChange={(e) => onChange({ chapter: e.target.value || undefined })}
+          placeholder="Bab (opsional)"
+          title="Nama bab — dipakai untuk pengelompokan di daftar isi"
+          className="w-32 rounded-md border border-white/10 bg-ink-950 px-2 py-1 text-[11px] text-slate-200 outline-none focus:border-brand-500/60"
+        />
+        <select
+          value={page.kind}
+          onChange={(e) => onChange({ kind: e.target.value as BookPage["kind"] })}
+          title="Jenis halaman: memengaruhi tata letak & saran narasi"
+          className="rounded-md border border-white/10 bg-ink-950 px-2 py-1 text-[11px] text-slate-200"
+        >
+          {(Object.keys(BOOK_KIND_LABEL) as BookPage["kind"][]).map((k) => (
+            <option key={k} value={k}>
+              {BOOK_KIND_LABEL[k]}
+            </option>
+          ))}
+        </select>
         <div className="ml-auto flex items-center gap-1">
-          <button onClick={() => onMove(-1)} disabled={index === 0} className="rounded-md border border-white/10 px-2 py-1 text-[11px] text-slate-300 disabled:opacity-30" title="Naikkan halaman">
-            ↑
+          <button
+            onClick={() => onMove(-1)}
+            disabled={index === 0}
+            className="flex items-center gap-1 rounded-md border border-white/10 px-2 py-1 text-[11px] text-slate-300 disabled:opacity-30"
+            title="Naikkan halaman (tukar dengan halaman sebelumnya)"
+          >
+            <ArrowUp size={12} /> <span className="hidden sm:inline">Naik</span>
           </button>
           <button
             onClick={() => onMove(1)}
             disabled={index === book.pages.length - 1}
-            className="rounded-md border border-white/10 px-2 py-1 text-[11px] text-slate-300 disabled:opacity-30"
-            title="Turunkan halaman"
+            className="flex items-center gap-1 rounded-md border border-white/10 px-2 py-1 text-[11px] text-slate-300 disabled:opacity-30"
+            title="Turunkan halaman (tukar dengan halaman berikutnya)"
           >
-            ↓
+            <ArrowDown size={12} /> <span className="hidden sm:inline">Turun</span>
           </button>
-          <button onClick={onDuplicate} className="rounded-md border border-white/10 px-2 py-1 text-[11px] text-slate-300" title="Duplikat halaman">
-            ⧉
+          <button
+            onClick={onDuplicate}
+            className="flex items-center gap-1 rounded-md border border-white/10 px-2 py-1 text-[11px] text-slate-300"
+            title="Duplikat halaman ini (salinan diletakkan setelahnya)"
+          >
+            <Copy size={12} /> <span className="hidden sm:inline">Duplikat</span>
           </button>
           <button
             onClick={() => onChange({ hidden: !page.hidden })}
             className={clsx(
-              "rounded-md border px-2 py-1 text-[11px]",
+              "flex items-center gap-1 rounded-md border px-2 py-1 text-[11px]",
               page.hidden ? "border-rose-400/30 text-rose-200" : "border-white/10 text-slate-300"
             )}
-            title={page.hidden ? "Tampilkan halaman" : "Sembunyikan dari pembaca & video"}
+            title={page.hidden ? "Tampilkan lagi halaman ini" : "Sembunyikan dari pembaca & video (data tetap ada)"}
           >
             {page.hidden ? <EyeOff size={12} /> : <Eye size={12} />}
+            <span className="hidden sm:inline">{page.hidden ? "Tersembunyi" : "Sembunyikan"}</span>
           </button>
-          <button onClick={onDelete} className="rounded-md border border-rose-500/30 px-2 py-1 text-[11px] text-rose-200" title="Hapus halaman">
-            <Trash2 size={12} />
+          <button
+            onClick={() => setConfirmDelete(true)}
+            className="flex items-center gap-1 rounded-md border border-rose-500/30 px-2 py-1 text-[11px] text-rose-200 hover:bg-rose-500/10"
+            title="Hapus halaman ini dari buku"
+          >
+            <Trash2 size={12} /> <span className="hidden sm:inline">Hapus</span>
           </button>
           <button onClick={onClose} className="rounded-md border border-white/10 p-1 text-slate-300" title="Tutup editor">
             <X size={13} />
@@ -175,7 +215,7 @@ export function BookPageEditor({
 
       {/* tab */}
       <div className="flex gap-1 border-b border-white/8 px-2 py-1.5">
-        {(["teks", "gambar", "interaktif", "video"] as const).map((t) => (
+        {(["naskah", "teks", "gambar", "interaktif", "video"] as const).map((t) => (
           <button
             key={t}
             onClick={() => setTab(t)}
@@ -184,7 +224,9 @@ export function BookPageEditor({
               tab === t ? "bg-brand-500/15 text-brand-200" : "text-slate-400 hover:bg-white/5"
             )}
           >
-            {t === "teks" ? (
+            {t === "naskah" ? (
+              <Mic size={11} className="mr-1 inline" />
+            ) : t === "teks" ? (
               <Type size={11} className="mr-1 inline" />
             ) : t === "gambar" ? (
               <ImageIcon size={11} className="mr-1 inline" />
@@ -193,14 +235,137 @@ export function BookPageEditor({
             ) : (
               <Sparkles size={11} className="mr-1 inline" />
             )}
-            {t === "interaktif" ? "sentuh" : t}
+            {t === "interaktif" ? "sentuh" : t === "naskah" ? "naskah" : t}
           </button>
         ))}
       </div>
 
+      {confirmDelete && (
+        <div className="mx-3 mt-2 rounded-lg border border-rose-500/30 bg-rose-500/10 p-2.5">
+          <p className="text-[11px] font-semibold text-rose-100">
+            Hapus halaman {index + 1} “{page.title || "(tanpa judul)"}”?
+          </p>
+          <p className="mt-0.5 text-[10px] leading-relaxed text-rose-100/70">
+            Naskah, gambar, dan titik sentuh halaman ini ikut terhapus. Bisa dibatalkan lewat tombol Undo di bilah atas.
+          </p>
+          <div className="mt-1.5 flex gap-1.5">
+            <button
+              onClick={() => {
+                setConfirmDelete(false);
+                onDelete();
+              }}
+              className="rounded-md bg-rose-500 px-2.5 py-1 text-[11px] font-semibold text-white"
+            >
+              Ya, hapus
+            </button>
+            <button onClick={() => setConfirmDelete(false)} className="rounded-md border border-white/15 px-2.5 py-1 text-[11px] text-slate-300">
+              Batal
+            </button>
+          </div>
+        </div>
+      )}
+
       <div className="grid gap-3 p-3 lg:grid-cols-[1fr_320px]">
         {/* formulir */}
         <div className="space-y-3">
+          {tab === "naskah" && (
+            <>
+              <div className="rounded-lg border border-brand-500/25 bg-brand-500/[0.06] p-2">
+                <p className="text-[11px] leading-relaxed text-slate-300">
+                  Ini yang <span className="font-semibold text-white">diucapkan avatar</span> dan menjadi subtitle.
+                  Sunting bebas — durasi halaman ikut disarankan, bukan dipaksa.
+                </p>
+                <p className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px]">
+                  <span
+                    className={clsx(
+                      "rounded-full px-2 py-0.5 font-semibold",
+                      page.narrationEdited ? "bg-brand-500/20 text-brand-200" : "bg-white/5 text-slate-400"
+                    )}
+                  >
+                    {page.narrationEdited ? "naskah Anda (tidak ditimpa otomatis)" : "naskah otomatis"}
+                  </span>
+                  <span className="text-slate-500">sasaran 40–90 kata per halaman</span>
+                </p>
+              </div>
+
+              <div>
+                <label className={label}>Naskah narasi (yang diucapkan)</label>
+                <textarea
+                  value={page.narration}
+                  onChange={(e) => onChange({ narration: e.target.value })}
+                  rows={6}
+                  className={clsx(field, "mt-1 leading-relaxed")}
+                />
+                <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px]">
+                  <span className="text-slate-500">
+                    {page.narration.split(/\s+/).filter(Boolean).length} kata · ±{autoSec}s
+                  </span>
+                  <button
+                    onClick={() => onChange({ durationSec: autoSec })}
+                    className="text-brand-300 hover:text-brand-200"
+                    title="Selaraskan durasi halaman dengan panjang naskah"
+                  >
+                    <AlignLeft size={10} className="mr-1 inline" /> samakan ke {autoSec}s
+                  </button>
+                  <button
+                    onClick={() => {
+                      if (
+                        !confirm(
+                          "Buat ulang naskah dari isi halaman? Kalimat yang Anda tulis sendiri akan diganti."
+                        )
+                      )
+                        return;
+                      // Tulis naskah otomatis + tandai "bukan lagi disunting
+                      // manual", supaya perubahan judul berikutnya ikut
+                      // memperbarui naskah (tapi tidak menimpa tulisan guru).
+                      onChange({
+                        narration: narrationForPage(page, book.language, isEarlyLevel(book.level)),
+                        narrationEdited: false,
+                      });
+                    }}
+                    className="text-slate-400 hover:text-brand-200"
+                    title="Hasilkan ulang naskah dari judul, paragraf, dan poin halaman"
+                  >
+                    <RotateCcw size={10} className="mr-1 inline" /> buat ulang dari isi
+                  </button>
+                  <span className="text-slate-600">·</span>
+                  <span className="text-slate-500">durasi halaman: {page.durationSec}s</span>
+                  <button
+                    onClick={() => onChange({ durationSec: Math.max(6, page.durationSec - 2) })}
+                    className="rounded border border-white/10 px-1.5 text-slate-300"
+                  >
+                    −
+                  </button>
+                  <button
+                    onClick={() => onChange({ durationSec: Math.min(90, page.durationSec + 2) })}
+                    className="rounded border border-white/10 px-1.5 text-slate-300"
+                  >
+                    +
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label className={label}>Catatan guru (tidak tampil ke siswa)</label>
+                <textarea
+                  value={page.note || ""}
+                  onChange={(e) => onChange({ note: e.target.value || undefined })}
+                  rows={2}
+                  placeholder="mis. “Siswa diminta menyiapkan baterai dan lampu untuk praktik.”"
+                  className={clsx(field, "mt-1")}
+                />
+              </div>
+
+              <button
+                onClick={() => onChange({ narration: page.narration, durationSec: autoSec, motion: page.motion })}
+                className="btn-ghost !px-2.5 !py-1 text-[11px]"
+                title="Kembalikan durasi sesuai naskah"
+              >
+                <RotateCcw size={12} /> rapikan durasi
+              </button>
+            </>
+          )}
+
           {tab === "teks" && (
             <>
               <div>
@@ -434,60 +599,7 @@ export function BookPageEditor({
                 </p>
               </div>
 
-              <div>
-                <label className={label}>Naskah narasi (yang diucapkan)</label>
-                <textarea
-                  value={page.narration}
-                  onChange={(e) => onChange({ narration: e.target.value })}
-                  rows={6}
-                  className={clsx(field, "mt-1 leading-relaxed")}
-                />
-                <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px]">
-                  <span className="text-slate-500">
-                    {page.narration.split(/\s+/).filter(Boolean).length} kata · ±{autoSec}s
-                  </span>
-                  <button
-                    onClick={() => onChange({ durationSec: autoSec })}
-                    className="text-brand-300 hover:text-brand-200"
-                    title="Selaraskan durasi halaman dengan panjang naskah"
-                  >
-                    <AlignLeft size={10} className="mr-1 inline" /> samakan ke {autoSec}s
-                  </button>
-                  <span className="text-slate-600">·</span>
-                  <span className="text-slate-500">durasi halaman: {page.durationSec}s</span>
-                  <button
-                    onClick={() => onChange({ durationSec: Math.max(6, page.durationSec - 2) })}
-                    className="rounded border border-white/10 px-1.5 text-slate-300"
-                  >
-                    −
-                  </button>
-                  <button
-                    onClick={() => onChange({ durationSec: Math.min(90, page.durationSec + 2) })}
-                    className="rounded border border-white/10 px-1.5 text-slate-300"
-                  >
-                    +
-                  </button>
-                </div>
-              </div>
 
-              <div>
-                <label className={label}>Catatan guru (tidak tampil ke siswa)</label>
-                <textarea
-                  value={page.note || ""}
-                  onChange={(e) => onChange({ note: e.target.value || undefined })}
-                  rows={2}
-                  placeholder="mis. “Siswa diminta menyiapkan baterai dan lampu untuk praktik.”"
-                  className={clsx(field, "mt-1")}
-                />
-              </div>
-
-              <button
-                onClick={() => onChange({ narration: page.narration, durationSec: autoSec, motion: page.motion })}
-                className="btn-ghost !px-2.5 !py-1 text-[11px]"
-                title="Kembalikan durasi sesuai naskah"
-              >
-                <RotateCcw size={12} /> rapikan durasi
-              </button>
             </>
           )}
         </div>

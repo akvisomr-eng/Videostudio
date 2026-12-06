@@ -73,6 +73,13 @@ export type BookPage = {
   points: BookPoint[];
   /** naskah video halaman ini (juga dipakai caption) */
   narration: string;
+  /**
+   * Naskah disunting manual oleh guru.
+   *
+   * Tanpa penanda ini, setiap perubahan judul/poin akan menghasilkan ulang
+   * naskah dan menghapus kalimat yang sudah ditulis guru — keluhan yang mahal.
+   */
+  narrationEdited?: boolean;
   durationSec: number;
   /** versi 16:9 halaman ini untuk video */
   slide: Slide;

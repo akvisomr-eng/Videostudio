@@ -26,9 +26,16 @@ import {
   FileText,
   Film,
   Layers,
+  ChevronDown,
+  ChevronUp,
+  Copy,
+  Eye,
+  EyeOff,
   ListOrdered,
+  MoreVertical,
   Plus,
   Save,
+  Pencil,
   Sparkles,
   Subtitles,
   Trash2,
@@ -63,6 +70,7 @@ export function BookStudio({ initial, onExit }: { initial: Book; onExit: () => v
   /** buku saat terakhir disimpan — dipakai untuk mencatat revisi yang jujur */
   const savedRef = useRef<Book>(initial);
   const fileRef = useRef<HTMLInputElement | null>(null);
+  const [collapsedChapters, setCollapsedChapters] = useState<string[]>([]);
 
   // gambar dimuat lebih dulu supaya pratinjau tidak berkedip kosong
   useEffect(() => {
@@ -123,7 +131,9 @@ export function BookStudio({ initial, onExit }: { initial: Book; onExit: () => v
       }
       const narrationEdited = "narration" in patch;
 
-      if (contentChanged && !narrationEdited) {
+      // Naskah hanya dibuat ulang bila guru belum menyuntingnya. Kalimat yang
+      // sudah ditulis sendiri tidak boleh hilang hanya karena judul diubah.
+      if (contentChanged && !narrationEdited && !p.narrationEdited) {
         merged = { ...merged, narration: narrationForPage(merged, book.language, isEarlyLevel(book.level)) };
       }
       if (contentChanged || narrationEdited) {
@@ -132,6 +142,13 @@ export function BookStudio({ initial, onExit }: { initial: Book; onExit: () => v
         const floor = narrationEdited ? merged.durationSec : p.durationSec;
         merged = { ...merged, durationSec: Math.max(need, Math.min(floor, need + 4)) };
       }
+      // Naskah yang disunting manual tidak boleh ditimpa lagi oleh generator,
+      // jadi halaman ditandai. Tanpa ini, guru yang mengedit satu kata lalu
+      // mengubah judul akan kehilangan seluruh kalimatnya.
+      // `narrationEdited` boleh dikirim eksplisit (mis. tombol "buat ulang dari
+      // isi"), jadi nilai dari patch dihormati lebih dulu.
+      if ("narrationEdited" in patch) merged = { ...merged, narrationEdited: patch.narrationEdited };
+      else if (narrationEdited) merged = { ...merged, narrationEdited: true };
       return merged;
     });
     snapshot(composeBook({ ...book, pages }));
@@ -162,21 +179,30 @@ export function BookStudio({ initial, onExit }: { initial: Book; onExit: () => v
       ...src,
       id: `${src.id}-copy-${Date.now().toString(36).slice(-4)}`,
       title: `${src.title} (salinan)`,
+      // naskah salinan sudah final — jangan dihasilkan ulang dari teks
+      narrationEdited: true,
     };
     const pages = [...book.pages.slice(0, index + 1), copy, ...book.pages.slice(index + 1)];
     snapshot(composeBook({ ...book, pages }));
     setSelected(index + 1);
   }
 
-  function addPage(kind: BookPage["kind"]) {
-    const index = selected + 1;
-    const lastChapter = [...book.pages].reverse().find((p) => p.chapter)?.chapter;
+  function addPage(kind: BookPage["kind"], chapter?: string) {
+    const index = chapter ? undefined : selected + 1;
+    const lastChapter = chapter || [...book.pages].reverse().find((p) => p.chapter)?.chapter;
+    // menambah dari sebuah bab → letakkan di akhir bab itu, bukan sembarang tempat
+    const groupEnd = chapter
+      ? (() => {
+          const last = book.pages.map((p, i) => ({ p, i })).filter((x) => (x.p.chapter || "") === chapter).pop();
+          return last ? last.i + 1 : book.pages.length;
+        })()
+      : index!;
     const id = `p-${Date.now().toString(36)}`;
     const title =
       kind === "latihan" ? "Latihan Tambahan" : kind === "ringkasan" ? "Ringkasan" : "Halaman Baru";
     const draft: BookPage = {
       id,
-      position: index,
+      position: groupEnd,
       kind,
       chapter: lastChapter,
       title,
@@ -186,24 +212,24 @@ export function BookStudio({ initial, onExit }: { initial: Book; onExit: () => v
       durationSec: 12,
       motion: kind === "latihan" ? "pop" : "rise",
       slide: composeSlide(
-        { id, position: index, kind, chapter: lastChapter, title, body: [], points: [], narration: "", durationSec: 12 },
-        index
+        { id, position: groupEnd, kind, chapter: lastChapter, title, body: [], points: [], narration: "", durationSec: 12 },
+        groupEnd
       ),
     };
     // Halaman baru langsung diberi naskah dari isi halaman supaya tidak masuk
     // daftar "bisu" dan sudah punya durasi yang cukup saat diputar.
     const narration = narrationForPage(draft, book.language, isEarlyLevel(book.level));
     const durationSec = Math.max(12, Math.ceil(estimateSpeechDuration(narration, book.language) + 1.4));
-    const pages = [...book.pages.slice(0, index), draft, ...book.pages.slice(index)];
+    const pages = [...book.pages.slice(0, groupEnd), draft, ...book.pages.slice(groupEnd)];
     snapshot(
       composeBook({
         ...book,
-        pages: pages.map((p) =>
-          p.id === draft.id ? { ...p, narration, durationSec, slide: composeSlide({ ...p, narration, durationSec }, index) } : p
+        pages: pages.map((p, i) =>
+          p.id === draft.id ? { ...p, position: i, narration, durationSec, slide: composeSlide({ ...p, narration, durationSec }, i) } : p
         ),
       })
     );
-    setSelected(index);
+    setSelected(groupEnd);
   }
 
   function save() {
@@ -435,37 +461,103 @@ export function BookStudio({ initial, onExit }: { initial: Book; onExit: () => v
           <p className="flex items-center gap-1.5 px-1 py-1 text-[11px] font-semibold uppercase tracking-wide text-slate-400">
             <Layers size={12} /> Struktur buku
           </p>
+          <p className="px-1 pb-1 text-[9px] leading-relaxed text-slate-500">
+            Klik halaman untuk mengedit. Tanda <Pencil size={8} className="inline" /> = naskah disunting manual.
+          </p>
           <div className="max-h-[520px] space-y-2 overflow-y-auto pr-1">
-            {chapterGroups.map((g) => (
-              <div key={g.name}>
-                <p className="truncate px-1 py-1 text-[10px] font-semibold uppercase tracking-wide text-brand-300/80" title={g.name}>
-                  {g.name}
-                </p>
-                {g.items.map(({ p, i }) => (
-                  <button
-                    key={p.id}
-                    onClick={() => setSelected(i)}
-                    className={clsx(
-                      "mb-1 flex w-full items-center gap-1.5 rounded-lg border px-2 py-1.5 text-left",
-                      i === selected
-                        ? "border-brand-500/50 bg-brand-500/10"
-                        : "border-transparent hover:border-white/10 hover:bg-white/5"
-                    )}
-                  >
-                    <span className="w-4 shrink-0 text-[10px] text-slate-500">{i + 1}</span>
-                    <span className="min-w-0 flex-1">
-                      <span className={clsx("block truncate text-[11px]", p.hidden ? "text-slate-500 line-through" : "text-slate-200")}>
-                        {p.title || "(tanpa judul)"}
+            {chapterGroups.map((g) => {
+              const collapsed = collapsedChapters.includes(g.name);
+              return (
+                <div key={g.name}>
+                  <div className="flex items-center gap-1">
+                    <button
+                      onClick={() =>
+                        setCollapsedChapters((prev) =>
+                          prev.includes(g.name) ? prev.filter((x) => x !== g.name) : [...prev, g.name]
+                        )
+                      }
+                      className="flex min-w-0 flex-1 items-center gap-1 rounded px-1 py-1 text-left hover:bg-white/5"
+                      title={collapsed ? "Buka bab" : "Ringkas bab"}
+                    >
+                      {collapsed ? <ChevronDown size={11} className="shrink-0 text-slate-500" /> : <ChevronUp size={11} className="shrink-0 text-slate-500" />}
+                      <span className="min-w-0 flex-1 truncate text-[10px] font-semibold uppercase tracking-wide text-brand-300/80" title={g.name}>
+                        {g.name}
                       </span>
-                      <span className="block text-[9px] text-slate-500">
-                        {BOOK_KIND_LABEL[p.kind]} · {p.durationSec}s{p.image?.url ? " · 🖼" : ""}
-                      </span>
-                    </span>
-                    {p.hidden && <span className="text-[9px] text-rose-300">off</span>}
-                  </button>
-                ))}
-              </div>
-            ))}
+                      <span className="shrink-0 rounded-full bg-white/5 px-1.5 text-[9px] text-slate-400">{g.items.length}</span>
+                    </button>
+                    <button
+                      onClick={() => addPage("materi", g.name)}
+                      className="rounded p-1 text-slate-500 hover:bg-white/10 hover:text-brand-200"
+                      title={`Tambah halaman di bab “${g.name}”`}
+                    >
+                      <Plus size={11} />
+                    </button>
+                  </div>
+                  {!collapsed &&
+                    g.items.map(({ p, i }) => (
+                      <div
+                        key={p.id}
+                        className={clsx(
+                          "group mb-1 flex items-center gap-1 rounded-lg border pl-1 pr-0.5",
+                          i === selected
+                            ? "border-brand-500/50 bg-brand-500/10"
+                            : "border-transparent hover:border-white/10 hover:bg-white/5"
+                        )}
+                      >
+                        <button onClick={() => setSelected(i)} className="flex min-w-0 flex-1 items-center gap-1.5 py-1.5 text-left">
+                          <span className="w-4 shrink-0 text-[10px] text-slate-500">{i + 1}</span>
+                          <span className="min-w-0 flex-1">
+                            <span className={clsx("block truncate text-[11px]", p.hidden ? "text-slate-500 line-through" : "text-slate-200")}>
+                              {p.title || "(tanpa judul)"}
+                            </span>
+                            <span className="flex items-center gap-1 text-[9px] text-slate-500">
+                              {BOOK_KIND_LABEL[p.kind]} · {p.durationSec}s
+                              {p.image?.url ? " · 🖼" : ""}
+                              {p.narrationEdited && <Pencil size={8} className="text-brand-300/80" />}
+                            </span>
+                          </span>
+                          {p.hidden && <span className="text-[9px] text-rose-300">off</span>}
+                        </button>
+                        {/* aksi cepat per halaman — sebelumnya hanya ikon di panel editor,
+                            sehingga guru tidak menemukan cara menghapus/duplikat */}
+                        <span className="flex shrink-0 items-center opacity-100 sm:opacity-0 sm:group-hover:opacity-100">
+                          <button onClick={() => movePage(i, -1)} disabled={i === 0} className="rounded p-1 text-slate-500 hover:text-white disabled:opacity-20" title="Naikkan">
+                            <ChevronUp size={11} />
+                          </button>
+                          <button onClick={() => movePage(i, 1)} disabled={i === book.pages.length - 1} className="rounded p-1 text-slate-500 hover:text-white disabled:opacity-20" title="Turunkan">
+                            <ChevronDown size={11} />
+                          </button>
+                          <button onClick={() => duplicatePage(i)} className="rounded p-1 text-slate-500 hover:text-white" title="Duplikat halaman">
+                            <Copy size={11} />
+                          </button>
+                          <button
+                            onClick={() => patchPage(i, { hidden: !p.hidden })}
+                            className="rounded p-1 text-slate-500 hover:text-white"
+                            title={p.hidden ? "Tampilkan halaman" : "Sembunyikan halaman"}
+                          >
+                            {p.hidden ? <Eye size={11} /> : <EyeOff size={11} />}
+                          </button>
+                          <button onClick={() => setSelected(i)} className="rounded p-1 text-slate-500 hover:text-brand-200" title="Edit halaman">
+                            <Pencil size={11} />
+                          </button>
+                          <button
+                            onClick={() => {
+                              setSelected(i);
+                              if (confirm(`Hapus halaman ${i + 1} “${p.title || "(tanpa judul)"}”?
+
+Bisa dibatalkan dengan tombol Undo.`)) deletePage(i);
+                            }}
+                            className="rounded p-1 text-slate-500 hover:text-rose-300"
+                            title="Hapus halaman"
+                          >
+                            <Trash2 size={11} />
+                          </button>
+                        </span>
+                      </div>
+                    ))}
+                </div>
+              );
+            })}
           </div>
 
           {issues.length > 0 && (
